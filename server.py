@@ -279,6 +279,8 @@ def create_event(body):
         raise ApiError(400, "Those dates are in the past.")
     draft = {"tz": tz, "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
              "day_start": day_start, "day_end": day_end}
+    if event_last_end(draft) <= now_ts():
+        raise ApiError(400, "All of those times have already passed. Pick later dates or a later 'Latest end'.")
     respond_by = parse_deadline(draft, body.get("respond_by"))
 
     event_id = secrets.token_urlsafe(6)
@@ -371,6 +373,31 @@ def set_deadline(event_id, body, admin_token):
     return {"ok": True, "respond_by": respond_by}
 
 
+def update_details(event_id, body, admin_token):
+    """Organizer edits the event's name and note (dates/hours stay fixed: people's times depend on them)."""
+    ev = get_event(event_id)
+    if not is_admin(ev, admin_token):
+        raise ApiError(403, "Only the organizer can edit the event.")
+    title = _str(body, "title", 120)
+    notes = _str(body, "notes", 1000, required=False)
+    with db() as c:
+        c.execute("UPDATE events SET title = ?, notes = ? WHERE id = ?", (title, notes, event_id))
+    return {"ok": True}
+
+
+def remove_response(event_id, body, admin_token):
+    """Organizer removes someone's reply (a duplicate or a typo'd name)."""
+    ev = get_event(event_id)
+    if not is_admin(ev, admin_token):
+        raise ApiError(403, "Only the organizer can remove replies.")
+    name = _str(body, "name", 60)
+    with db() as c:
+        n = c.execute("DELETE FROM responses WHERE event_id = ? AND name_key = ?", (event_id, name.casefold())).rowcount
+    if not n:
+        raise ApiError(404, "Nobody by that name has replied.")
+    return {"ok": True}
+
+
 def ics_escape(text):
     return (text.replace("\\", "\\\\").replace(";", "\\;")
             .replace(",", "\\,").replace("\n", "\\n"))
@@ -457,6 +484,12 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.fullmatch(rf"/api/events/{ID}/deadline", path)
                 if m:
                     return self._send_json(set_deadline(m[1], self._read_json(), admin_token))
+                m = re.fullmatch(rf"/api/events/{ID}/remove", path)
+                if m:
+                    return self._send_json(remove_response(m[1], self._read_json(), admin_token))
+                m = re.fullmatch(rf"/api/events/{ID}/details", path)
+                if m:
+                    return self._send_json(update_details(m[1], self._read_json(), admin_token))
             raise ApiError(404, "Not found")
         except ApiError as e:
             self._send_json({"error": e.message}, e.status)

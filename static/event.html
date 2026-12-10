@@ -35,18 +35,31 @@
       </div>
       <p class="notes" id="notes" hidden></p>
       <div class="deadline" id="deadline" hidden></div>
-      <div class="share">
+      <div class="best-peek" id="best-peek" hidden></div>
+      <div class="share" id="share-row">
         <input id="share-link" readonly aria-label="Link to share" onclick="this.select()">
         <button class="btn primary" id="copy-link">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
-          Copy invite link
+          <span id="copy-link-text">Copy invite link</span>
         </button>
       </div>
       <details class="admin" id="admin-box" hidden>
         <summary><i class="e">⚙️</i>Organizer settings</summary>
         <div class="admin-section">
+          <span class="label">Event name &amp; note</span>
+          <input id="edit-title" maxlength="120" aria-label="Event name">
+          <textarea id="edit-notes" maxlength="1000" rows="2" placeholder="Add a note or location" aria-label="Note or location"></textarea>
+          <div class="deadline-edit"><button class="btn small" id="details-save" disabled>Save changes</button></div>
+        </div>
+        <div class="admin-section">
           <span class="label">Response deadline</span>
           <p>After the deadline nobody can add or change times. You still pick the final time.</p>
+          <div class="deadline-edit" id="deadline-quick">
+            <span class="hint">Close replies in</span>
+            <button class="btn small" data-days="1">Tomorrow</button>
+            <button class="btn small" data-days="3">3 days</button>
+            <button class="btn small" data-days="7">1 week</button>
+          </div>
           <div class="deadline-edit">
             <input id="deadline-input" type="datetime-local" aria-label="Responses close at">
             <button class="btn small" id="deadline-save">Set</button>
@@ -57,7 +70,10 @@
         <div class="admin-section">
           <span class="label">Your private organizer link</span>
           <p>Open this on another device to manage the event from there. Don't share it.</p>
-          <input id="admin-link" readonly onclick="this.select()">
+          <div class="share">
+            <input id="admin-link" readonly onclick="this.select()" aria-label="Your private organizer link">
+            <button class="btn small" id="copy-admin">Copy</button>
+          </div>
         </div>
       </details>
     </section>
@@ -72,6 +88,7 @@
         <a class="btn good" id="cal-google" target="_blank" rel="noopener">Add to Google Calendar</a>
         <a class="btn" id="cal-outlook" target="_blank" rel="noopener">Outlook</a>
         <a class="btn" id="cal-ics">Apple / .ics</a>
+        <button class="btn" id="share-final" hidden>📣 Tell the group</button>
         <button class="btn link" id="unlock" hidden>Change time</button>
       </div>
     </section>
@@ -97,7 +114,7 @@
               <span id="quick-lead">Type when you're free, or drag over the times on the grid (tap a day for all of it):</span>
               <div class="quick">
                 <textarea id="quick-text" rows="2" maxlength="400" placeholder="e.g. Thursday and Monday evenings, Saturday after 2pm" aria-label="Type when you're free" aria-describedby="quick-hint"></textarea>
-                <p class="hint quick-hint" id="quick-hint">Days, dates and times all work: “weekdays after 6 except Friday”, “Sat 10–2”, “Dec 18 all day”.</p>
+                <p class="hint quick-hint" id="quick-hint">Write it like a text: “weekdays after 6 except Friday”, “every other Monday evening”, “not next week”, “Sat 10–2”.</p>
                 <div class="quick-out" id="quick-out" hidden aria-live="polite">
                   <div class="qchips" id="quick-chips"></div>
                   <div class="quick-note" id="quick-note"></div>
@@ -125,6 +142,7 @@
         </div>
         <div id="my-grid-wrap">
           <div class="grid-scroll"><table class="grid edit" id="my-grid"></table></div>
+          <p class="more-days">Scroll sideways for more days →</p>
           <div class="legend">
             <span><span class="sw" style="background:var(--good-cell)"></span> Free</span>
             <span><span class="sw" style="background:var(--cell)"></span> Not free</span>
@@ -143,6 +161,7 @@
         </div>
         <div class="people" id="people"></div>
         <div class="grid-scroll"><table class="grid heat" id="group-grid"></table></div>
+        <p class="more-days">Scroll sideways for more days →</p>
         <div class="legend">
           <span>Fewer <span class="ramp"></span> More</span>
           <span><span class="sw" style="background:var(--good-cell)"></span> Everyone</span>

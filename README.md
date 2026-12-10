@@ -16,8 +16,13 @@ Find a time that works for a group of friends.
    options, so answering is as quick as a group-chat poll. The full grid is under **Show the grid**.
 4. The app ranks the **best times** (who can make the *whole* duration). If no time works for
    everyone, it shows the closest options (most people free) and who'd miss each one.
-5. The organizer clicks **Lock in this time**. Everyone who opens the link sees the final
-   time with **Add to Google Calendar / Outlook / Apple (.ics)** buttons.
+5. The organizer clicks **Lock in** (the current best option is also shown at the top of the page).
+   Everyone who opens the link sees the final time with **Add to Google Calendar / Outlook /
+   Apple (.ics)** buttons, and **Tell the group** copies a ready-to-paste message.
+
+The organizer can also rename the event or change its note, remove a duplicate reply, and set,
+extend or close the reply deadline from **Organizer settings**. Friends in another time zone see
+each option in their own time too, and the home page lists the events you made or answered.
 
 <details>
 <summary><b>More screenshots</b></summary>
@@ -76,9 +81,20 @@ Settings: `PORT=9000 python3 server.py`, `DB_PATH=/path/to/file.db`.
     the event's dates have passed. The deadline doesn't auto-pick a time; the organizer still locks one in.
   - Past times are never suggested and can't be locked in; events entirely in the past are rejected.
 - `static/`: plain HTML/CSS/JS, no build step.
-  - `quicktype.js` turns typed availability into grid slots, entirely in the browser. It understands days,
-    ranges (Mon–Fri), weekdays/weekends, dates (Dec 18, 12/18), parts of the day, times (after 6, 2–5pm),
-    "except"/"not", and common typos.
+  - `quicktype.js` turns typed availability into grid slots, entirely in the browser. It understands:
+    - days and lists: Mon–Fri, weekdays/weekends, M/W/F, T/Th, midweek
+    - repeats: every other Monday, every 3rd Tuesday, biweekly, every other week/day/weekend,
+      first Monday, last Friday of the month
+    - dates: Dec 18, 12/18, the 18th, Dec 14, 15 and 16, Dec 28 – Jan 3, Christmas Eve, New Year's Eve, Thanksgiving
+    - relative dates: today, tomorrow, this Saturday, next Monday, this/next week or weekend, early next week,
+      rest of the week, the week of Dec 14, week 2
+    - date limits: from Dec 21, after Christmas, until the 20th, starting next week
+    - times: after 6, 2–5pm, 6:30, 1830, 9ish, half past 6, six to nine, 7 in the evening, 6 till late,
+      evenings after 7 (7–9 PM), after 6 and before 9
+    - not free, before or after: not Friday, except next week, Monday is out, Tuesdays don't work,
+      I work weekdays (9–5), away Dec 20–27, anything but mornings
+    - "same for Tuesday", and common typos
+    The chips under the box show exactly which dates and times were read (e.g. "Every other Monday (Dec 14, Dec 28)").
 
 | Endpoint | Purpose |
 |---|---|
@@ -87,6 +103,8 @@ Settings: `PORT=9000 python3 server.py`, `DB_PATH=/path/to/file.db`.
 | `POST /api/events/<id>/availability` | `{name, slots:[unix seconds]}`: add or update a person |
 | `POST /api/events/<id>/finalize` | `{start}` with `X-Admin-Token` header (`start: null` unlocks) |
 | `POST /api/events/<id>/deadline` | `{respond_by: unix seconds \| "now" \| null}` with `X-Admin-Token` |
+| `POST /api/events/<id>/details` | `{title, notes}` with `X-Admin-Token`: rename the event / change the note |
+| `POST /api/events/<id>/remove` | `{name}` with `X-Admin-Token`: remove someone's reply |
 | `GET /api/events/<id>/invite.ics` | calendar file for the final time (or `?start=`) |
 
 ## Development

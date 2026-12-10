@@ -265,6 +265,29 @@ pastslot = allslots[0]
 s, b, _ = req("POST", f"/api/events/{c['id']}/finalize", {"start": pastslot}, token=c["admin_token"])
 check("can't lock in a time that already passed", s == 400, f"status={s}")
 
+# ---------------------------------------------------------------- 11. overnight UX additions
+print("\n== Edit details / already-over events ==")
+s, c, _ = make(title="Typo nite", notes="")
+eid, tok = c["id"], c["admin_token"]
+s, b, _ = req("POST", f"/api/events/{eid}/details", {"title": "Game night", "notes": "42 Elm St"}, token=tok)
+ev = get(eid)
+check("organizer can edit name and note", s == 200 and ev["title"] == "Game night" and ev["notes"] == "42 Elm St", b)
+s, b, _ = req("POST", f"/api/events/{eid}/details", {"title": "Hacked"})
+check("editing details needs the organizer token", s == 403 and get(eid)["title"] == "Game night", b)
+s, b, _ = req("POST", f"/api/events/{eid}/details", {"title": "  "}, token=tok)
+check("can't blank the event name", s == 400, b)
+req("POST", f"/api/events/{eid}/availability", {"name": "Jrodan", "slots": []})
+s, b, _ = req("POST", f"/api/events/{eid}/remove", {"name": "jrodan"})
+check("removing a reply needs the organizer token", s == 403 and len(get(eid)["responses"]) == 1, b)
+s, b, _ = req("POST", f"/api/events/{eid}/remove", {"name": "jrodan"}, token=tok)
+check("organizer removes a reply (case-insensitive)", s == 200 and get(eid)["responses"] == [], b)
+s, b, _ = req("POST", f"/api/events/{eid}/remove", {"name": "nobody"}, token=tok)
+check("removing an unknown name -> 404", s == 404, b)
+kt = datetime.now(ZoneInfo("Pacific/Kiritimati"))  # UTC+14: its daytime today is usually over
+if kt.hour >= 17:
+    s, b, _ = make(start_date=kt.date().isoformat(), end_date=kt.date().isoformat(), day_start=9, day_end=17, tz="Pacific/Kiritimati")
+    check("event whose times have all passed is rejected", s == 400, b)
+
 print(f"\n{sum(r[1] for r in results)}/{len(results)} passed")
 for n, ok, info in results:
     if not ok:

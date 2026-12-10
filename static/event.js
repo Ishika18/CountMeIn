@@ -19,19 +19,34 @@ let ev = null;          // event data from the server
 let mine = new Set();   // my selected slots (unix seconds)
 let dirty = false;      // unsaved changes?
 let savedOnce = false;  // has this browser saved a response for this event?
+let clearUndo = null;   // { mine, pollNo, timer } for a few seconds after "Clear all"
 
 // ------------------------------------------------------------------ helpers
 
-const fmt = (opts) => new Intl.DateTimeFormat(undefined, { timeZone: ev.tz, ...opts });
+const fmtIn = (tz, opts) => new Intl.DateTimeFormat(undefined, { timeZone: tz, ...opts });
+const fmt = (opts) => fmtIn(ev.tz, opts);
 // "6 PM", "6:30 PM": no ":00" noise.
-const hasMinutes = (s) => +fmt({ minute: 'numeric' }).format(new Date(s * 1000)) !== 0;
-const timeOpts = (...ts) => (ts.some(hasMinutes) ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
-const fmtTime = (s) => fmt(timeOpts(s)).format(new Date(s * 1000));
+const hasMinutes = (s, tz = ev.tz) => +fmtIn(tz, { minute: 'numeric' }).format(new Date(s * 1000)) !== 0;
+const timeOpts = (ts, tz = ev.tz) => (ts.some((t) => hasMinutes(t, tz)) ? { hour: 'numeric', minute: '2-digit' } : { hour: 'numeric' });
+const fmtTime = (s) => fmt(timeOpts([s])).format(new Date(s * 1000));
 // "6 – 8 PM" (shares the AM/PM where the locale does), "11 AM – 1 PM".
-function fmtHours(a, b) {
-  const f = fmt(timeOpts(a, b));
-  try { if (f.formatRange) return f.formatRange(new Date(a * 1000), new Date(b * 1000)); } catch {}
+function fmtHours(a, b, tz = ev.tz) {
+  const f = fmtIn(tz, timeOpts([a, b], tz));
+  // formatRange spells out both full dates when the range crosses midnight ("12/10/2026, 10 PM – 12/11/2026,
+  // 12 AM"), so only use it within one day.
+  const day = (t) => fmtIn(tz, { year: 'numeric', month: 'numeric', day: 'numeric' }).format(new Date(t * 1000));
+  const sameDay = day(a) === day(b);
+  try { if (sameDay && f.formatRange) return f.formatRange(new Date(a * 1000), new Date(b * 1000)); } catch {}
   return `${f.format(new Date(a * 1000))} – ${f.format(new Date(b * 1000))}`;
+}
+// For friends in another time zone: "9 – 11 PM your time" ("Sat 1 – 3 AM your time" if the day differs).
+const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function yourTime(a, b) {
+  if (!viewerTz || viewerTz === ev.tz) return '';
+  const hours = fmtHours(a, b, viewerTz);
+  if (hours === fmtHours(a, b)) return '';  // same clock time (same offset right now)
+  const day = (tz) => fmtIn(tz, { weekday: 'short' }).format(new Date(a * 1000));
+  return `${day(viewerTz) !== day(ev.tz) ? `${day(viewerTz)} ` : ''}${hours} your time`;
 }
 const fmtDayLong = (s) => fmt({ weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(s * 1000));
 const fmtDayShort = (s) => fmt({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(s * 1000));
@@ -56,15 +71,21 @@ function toast(msg) {
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove('show'), 2400);
+  toast.timer = setTimeout(() => t.classList.remove('show'), Math.max(2400, msg.length * 55));  // long messages stay long enough to read
 }
 
 async function api(path, opts = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (adminToken) headers['X-Admin-Token'] = adminToken;
-  const res = await fetch(path, { ...opts, headers });
+  let res;
+  try { res = await fetch(path, { ...opts, headers }); }
+  catch { throw new Error("Couldn't reach the server. Check your connection and try again — nothing was lost."); }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
@@ -138,7 +159,7 @@ function buildTable(table) {
     const mon = dt.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' });
     th.innerHTML = `<span class="dow">${esc(dow)}</span><span class="dnum">${dt.getUTCDate()}</span>${esc(mon)}`;
     th.dataset.c = c;
-    th.title = 'Select / clear this whole day';
+    if (table.classList.contains('edit')) th.title = 'Select / clear this whole day';  // the heatmap's headers do nothing
     hr.appendChild(th);
   });
   const body = document.createElement('tbody');
@@ -158,7 +179,18 @@ function buildTable(table) {
       if (s + ev.slot_min * 60 <= now) td.classList.add('past');
     });
   });
-  table.replaceChildren(head, body);
+  // Label the bottom edge too ("10 PM"), so it's clear where the day ends.
+  const foot = document.createElement('tfoot');
+  const endMin = minutes[minutes.length - 1] + ev.slot_min;
+  if (endMin % 60 === 0) {
+    const fr = foot.insertRow();
+    fr.className = 'end';
+    const th = document.createElement('th');
+    th.textContent = new Date(Date.UTC(2000, 0, 1, (endMin / 60) % 24)).toLocaleTimeString(undefined, { hour: 'numeric', timeZone: 'UTC' });
+    fr.appendChild(th);
+    days.forEach(() => fr.insertCell());
+  }
+  table.replaceChildren(head, body, foot);
 }
 
 const selectable = (s) => s != null && s + ev.slot_min * 60 > nowSec();
@@ -177,6 +209,8 @@ function setupMyGrid() {
   };
   const paint = () => {
     cells.forEach((td) => td.classList.toggle('on', mine.has(+td.dataset.s)));
+    if (clearUndo && mine.size) { clearTimeout(clearUndo.timer); clearUndo = null; $('clear').textContent = 'Clear all'; }  // picked again: undo no longer applies
+    $('clear').hidden = !!ev.closed_reason || (!mine.size && !clearUndo);  // nothing to clear yet
     renderQuickPreview();
     renderPoll();
   };
@@ -360,13 +394,18 @@ function renderGroupGrid() {
     table.addEventListener('pointerover', show);
     table.addEventListener('click', show);
   }
-  const total = ev.responses.length;
+  const focus = focusPerson && findResponse(focusPerson);
+  const shown = focus ? [focus] : ev.responses;
+  const total = shown.length;
   const counts = new Map();
-  for (const r of ev.responses) for (const s of r.slots) counts.set(s, (counts.get(s) || 0) + 1);
+  const who = new Map();
+  for (const r of shown) for (const s of r.slots) { counts.set(s, (counts.get(s) || 0) + 1); who.set(s, [...(who.get(s) || []), r.name]); }
   for (const td of table.querySelectorAll('td[data-s]')) {
     const n = counts.get(+td.dataset.s) || 0;
+    // Tooltip right where the pointer is (the info box is below the grid).
+    td.title = total ? `${fmtDayShort(+td.dataset.s)}, ${fmtTime(+td.dataset.s)} · ${n} of ${total} free${n ? `: ${who.get(+td.dataset.s).join(', ')}` : ''}` : '';
     td.style.setProperty('--a', total ? (0.15 + 0.65 * (n / total)) * (n > 0) : 0);
-    td.classList.toggle('all', total > 1 && n === total);
+    td.classList.toggle('all', (total > 1 || !!focus) && n === total && n > 0);
   }
 }
 
@@ -442,7 +481,7 @@ function renderPoll() {
   const on = pollOn();
   const collapsed = on && !showAll;
   $('poll').hidden = !on;
-  $('my-grid-wrap').hidden = collapsed;
+  $('my-grid-wrap').hidden = collapsed || !!ev.final;  // once a time is locked in, the (uneditable) grid is just noise
   $('quick-lead').textContent = collapsed
     ? "Type when you're free, in your own words:"
     : "Type when you're free, or drag over the times on the grid (tap a day for all of it):";
@@ -473,7 +512,7 @@ function renderPoll() {
     li.setAttribute('aria-label', when);
     li.innerHTML = `
       <div class="p-main">
-        <div class="p-when">${esc(when)}</div>
+        <div class="p-when">${esc(when)}</div>${yourTime(o.start, o.end) ? `<div class="yt">${esc(yourTime(o.start, o.end))}</div>` : ''}
         <div class="p-who"></div>
       </div>
       <div class="p-btns">
@@ -508,6 +547,7 @@ function setShowAll(v) {
   renderPoll();
   renderQuickPreview();  // button wording depends on whether the grid is showing
   if (dirty) setDirty(true);  // the save bar wording depends on which view is showing
+  markOverflow();
   if (v) $('my-grid-wrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
@@ -525,11 +565,15 @@ function renderHeader() {
   pill($('m-tz'), '🌐', `${city(ev.tz)} time`);
   $('m-tz').title = ev.tz + (viewerTz && viewerTz !== ev.tz ? ` — you're in ${viewerTz}` : '');
   $('tz-short').textContent = `${city(ev.tz)} time` + (viewerTz && viewerTz !== ev.tz ? ` (you're in ${city(viewerTz)})` : '');
-  if (ev.notes) { $('notes').hidden = false; $('notes').textContent = ev.notes; }
+  $('notes').hidden = !ev.notes;
+  $('notes').textContent = ev.notes;
   $('share-link').value = eventLink();
   if (ev.is_admin) {
     $('admin-box').hidden = false;
     $('admin-link').value = `${eventLink()}#admin=${encodeURIComponent(adminToken)}`;
+    $('edit-title').value = ev.title;
+    $('edit-notes').value = ev.notes;
+    $('details-save').disabled = true;
   }
 }
 
@@ -561,22 +605,43 @@ function renderDeadline() {
   // Editing card: lock it when responses are closed.
   $('closed-note').hidden = !closed;
   $('closed-note').innerHTML = closed
-    ? `<span>🔒</span><span>${esc(closed)}${ev.is_admin && !ev.final ? ' You can extend the deadline in <b>Organizer settings</b> above.' : ''}</span>`
+    ? `<span>🔒</span><span>${esc(closed)}${
+      ev.final ? ''
+      : ev.is_admin ? ' You can reopen replies or extend the deadline in <b>Organizer settings</b> above.'
+      : ev.respond_by && ev.respond_by <= ev.now ? ` Message ${esc(ev.organizer)} if you still need to reply — they can reopen it.` : ''}</span>`
     : '';
   $('edit-area').hidden = !!closed;
-  $('clear').hidden = !!closed;
+  $('clear').hidden = !!closed || !mine.size;
   $('my-grid').classList.toggle('locked', !!closed);
-  if (closed) showSavebar(false);
+  if (closed) { showSavebar(false); dirty = false; }  // can't be saved any more: no "leave page?" nag
+  // Quick "close in N days" buttons, only those that land before the event's last time.
+  const lastEnd = Math.max(...ev.grid.days.flatMap((d) => d.slots.filter((x) => x != null))) + ev.slot_min * 60;
+  let anyQuick = false;
+  for (const b of $('deadline-quick').querySelectorAll('[data-days]')) {
+    b.hidden = endOfDayIn(+b.dataset.days) > lastEnd;
+    anyQuick ||= !b.hidden;
+  }
+  $('deadline-quick').hidden = !anyQuick || !!ev.final;
+  $('deadline-clear').hidden = !ev.respond_by;
+  const closedByDeadline = !!ev.respond_by && ev.respond_by <= ev.now;
+  $('deadline-clear').textContent = closedByDeadline ? 'Reopen replies' : 'Remove deadline';
+  $('deadline-now').hidden = !!closed;
   if (ev.is_admin && document.activeElement !== $('deadline-input')) {
     $('deadline-input').value = ev.respond_by ? toLocalInput(ev.respond_by) : '';
   }
+}
+
+// 11:59 PM, n days from today (organizer's local clock): "reply by Friday", not "by 12:14 AM".
+function endOfDayIn(n) {
+  const t = new Date();
+  return Math.floor(new Date(t.getFullYear(), t.getMonth(), t.getDate() + n, 23, 59) / 1000);
 }
 
 async function setDeadline(value) {
   try {
     await api(`/api/events/${ev.id}/deadline`, { method: 'POST', body: JSON.stringify({ respond_by: value }) });
     await refresh({ force: true });
-    toast(value === 'now' ? 'Replies closed' : value ? 'Deadline updated' : 'Deadline removed');
+    toast(value === 'now' ? 'Replies closed — use "Reopen replies" to undo' : value ? 'Deadline updated' : 'No deadline — replies are open');
   } catch (err) {
     toast(err.message);
   }
@@ -585,8 +650,17 @@ async function setDeadline(value) {
 function renderFinal() {
   const f = ev.final;
   $('final').hidden = !f;
+  // Invitees already have the link: keep sharing small so their own task comes first.
+  // For the organizer it's the main action until a time is locked in ("Add to calendar" then).
+  $('copy-link').classList.toggle('primary', ev.is_admin && !f);
+  $('copy-link').classList.toggle('small', !ev.is_admin);
+  $('share-link').hidden = !ev.is_admin;
+  $('share-row').classList.toggle('compact', !ev.is_admin);
+  $('copy-link-text').textContent = ev.is_admin ? 'Copy invite link' : 'Share this link';
   if (!f) return;
   $('final-when').textContent = fmtRange(f.start, f.end, true);
+  const yt = yourTime(f.start, f.end);
+  if (yt) { const d = document.createElement('div'); d.className = 'yt'; d.textContent = yt; $('final-when').appendChild(d); }
   const free = ev.responses.filter((r) => {
     for (let s = f.start; s < f.end; s += ev.slot_min * 60) if (!r.slots.includes(s)) return false;
     return true;
@@ -600,17 +674,61 @@ function renderFinal() {
   $('cal-outlook').href = links.outlook;
   $('cal-ics').href = `/api/events/${ev.id}/invite.ics`;
   $('unlock').hidden = !ev.is_admin;
+  $('share-final').hidden = !ev.is_admin;
 }
+
+// Clipboard API first; older/embedded browsers that block it still allow execCommand('copy').
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  return ok;
+}
+
+// Copy (or, on phones, share) a ready-to-send message. Falls back to selecting the link.
+async function shareText(text, url, copiedMsg) {
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ title: ev.title, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  if (await copyText(`${text} ${url}`)) toast(copiedMsg);
+  else { $('share-link').select(); toast('Press ⌘C / Ctrl+C to copy the link'); }
+}
+
+let focusPerson = null;  // name whose times the heatmap shows on its own (click a person chip)
 
 function renderPeople() {
   const n = ev.responses.length;
-  $('resp-count').textContent = n ? `${n} ${n === 1 ? 'person has' : 'people have'} replied` : 'Nobody has replied yet — share the link!';
+  if (focusPerson && !findResponse(focusPerson)) focusPerson = null;
+  $('resp-count').textContent = !n ? 'Nobody has replied yet — share the link!'
+    : focusPerson ? `Showing only ${focusPerson}'s times — click again for everyone`
+    : `${n} ${n === 1 ? 'person has' : 'people have'} replied${n > 1 ? ' · click a name to see just their times' : ''}`;
   $('people').replaceChildren(...ev.responses.map((r) => {
     const c = document.createElement('span');
     c.className = 'person';
-    c.appendChild(avatar(r.name));
-    c.appendChild(document.createTextNode(r.name));
+    const pick = document.createElement('button');
+    pick.className = 'person-pick';
+    pick.setAttribute('aria-pressed', String(focusPerson === r.name));
+    pick.appendChild(avatar(r.name));
+    pick.appendChild(document.createTextNode(r.name));
+    pick.onclick = () => { focusPerson = focusPerson === r.name ? null : r.name; renderPeople(); renderGroupGrid(); };
+    c.appendChild(pick);
     if (!r.slots.length) c.title = `${r.name} isn't free at any of these times`;
+    if (ev.is_admin) {
+      const x = document.createElement('button');
+      x.className = 'person-x';
+      x.textContent = '×';
+      x.title = `Remove ${r.name}'s reply`;
+      x.setAttribute('aria-label', `Remove ${r.name}'s reply`);
+      x.onclick = () => removeResponse(r.name);
+      c.appendChild(x);
+    }
     return c;
   }));
   $('people').hidden = !n;
@@ -653,6 +771,7 @@ function renderSuggestions() {
         <div class="when">${esc(fmtHours(s.start, s.end))}${
           isFinal ? ' <span class="tag" style="background:var(--good-soft);color:var(--good)">Final</span>'
           : i === 0 && !ev.final ? ' <span class="tag">Top pick</span>' : ''}</div>
+        ${yourTime(s.start, s.end) ? `<div class="yt">${esc(yourTime(s.start, s.end))}</div>` : ''}
         <div class="who"></div>
       </div>`;
     const who = li.querySelector('.who');
@@ -666,12 +785,13 @@ function renderSuggestions() {
     const actions = document.createElement('div');
     if (ev.is_admin) {
       const b = document.createElement('button');
-      b.className = `btn small ${isFinal ? '' : 'primary'}`;
+      // Only the top pick gets the loud button; the rest stay quiet so the choice is obvious.
+      b.className = `btn small ${!isFinal && i === 0 && !ev.final ? 'primary' : ''}`;
       b.textContent = isFinal ? '✓ Locked in' : 'Lock in';
       b.disabled = isFinal;
       b.onclick = () => lockIn(s.start);
       actions.appendChild(b);
-    } else if (!ev.final) {
+    } else if (!ev.final && i === 0) {  // just the top pick: five "Hold" buttons is noise
       const a = document.createElement('a');
       a.className = 'btn small';
       a.textContent = 'Hold in calendar';
@@ -684,6 +804,24 @@ function renderSuggestions() {
     li.appendChild(actions);
     list.appendChild(li);
   });
+}
+
+// The answer people come back for, up top: the current best option (full list is at the bottom).
+function renderBestPeek() {
+  const el = $('best-peek');
+  const top = ev.suggestions[0];
+  el.hidden = !top || !!ev.final || ev.responses.length < 2;
+  if (el.hidden) return;
+  el.innerHTML = `<span><span aria-hidden="true">✨ </span>Best so far: <b>${esc(fmtRange(top.start, top.end))}</b> · ${
+    top.count === top.total ? 'everyone can make it' : `${top.count} of ${top.total} can make it`}</span>
+    <a href="#best" class="peek-link">All options ↓</a>`;
+  if (ev.is_admin) {
+    const b = document.createElement('button');
+    b.className = 'btn small primary';
+    b.textContent = 'Lock in';
+    b.onclick = () => lockIn(top.start);
+    el.appendChild(b);
+  }
 }
 
 function renderSteps() {
@@ -700,6 +838,7 @@ function renderGroup() {
   renderPeople();
   renderGroupGrid();
   renderSuggestions();
+  renderBestPeek();
   if (showCellInfo.last != null) showCellInfo(showCellInfo.last);
 }
 
@@ -745,6 +884,11 @@ async function save() {
     toast('Add your name first so people know who you are');
     return;
   }
+  if (!mine.size && !findResponse(name) && !pollNo.size
+      && !confirm("You haven't marked any times yet.\n\nSave anyway as \"not free at any of these times\"?")) {
+    ($('quick-text').offsetParent ? $('quick-text') : $('name')).focus();
+    return;
+  }
   const existing = findResponse(name);
   const myName = store.get(`gs:name:${ev.id}`);
   const isMe = myName && myName.trim().toLocaleLowerCase() === name.toLocaleLowerCase();
@@ -752,6 +896,8 @@ async function save() {
     $('name').focus();
     return;
   }
+  // Poll options left unanswered are saved as "can't make it": say so afterwards.
+  const skipped = pollCollapsed() ? pollOpts.filter((o) => answerOf(o.start) === null).length : 0;
   $('save').disabled = $('savebar-save').disabled = true;
   try {
     await api(`/api/events/${ev.id}/availability`, {
@@ -764,14 +910,35 @@ async function save() {
     showSavebar(false);
     $('save-status').className = 'status status-line ok';
     $('save-status').textContent = `✓ Saved as ${name}. Come back to this link anytime to make changes.`;
-    toast(mine.size ? '🎉 Your times are saved' : 'Saved — marked as not free');
-    await refresh();
+    await refresh({ quiet: true });
+    const onlyMe = ev.responses.length === 1 && findResponse(name);
+    if (ev.is_admin && onlyMe && !ev.final) {
+      // The organizer's obvious next step: get the link to the group.
+      toast('🎉 Saved! Next: send the invite link to the group');
+      $('copy-link').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      $('copy-link').classList.remove('pulse'); void $('copy-link').offsetWidth; $('copy-link').classList.add('pulse');
+    } else {
+      toast(skipped ? `🎉 Saved. The ${skipped === 1 ? 'one' : skipped} you skipped count${skipped === 1 ? 's' : ''} as "can't make it" — change ${skipped === 1 ? 'it' : 'them'} anytime.`
+        : mine.size ? '🎉 Your times are saved' : 'Saved — marked as not free');
+    }
     renderSteps();
   } catch (err) {
     toast(err.message);
+    // Replies closed while the page was open: show the closed state now, not at the next poll.
+    if (err.status === 409) refresh({ force: true, quiet: true }).catch(() => {});
   } finally {
     $('save').disabled = $('savebar-save').disabled = false;
   }
+}
+
+async function removeResponse(name) {
+  if (!confirm(`Remove ${name}'s reply?\n\nUse this for duplicates or typo'd names. ${name} can reply again with the link.`)) return;
+  try {
+    await api(`/api/events/${ev.id}/remove`, { method: 'POST', body: JSON.stringify({ name }) });
+    await refresh({ quiet: true });
+    if ($('name').value.trim().toLocaleLowerCase() === name.toLocaleLowerCase() && !dirty) loadMine(name);
+    toast(`Removed ${name}'s reply`);
+  } catch (err) { toast(err.message); }
 }
 
 async function lockIn(start) {
@@ -802,14 +969,31 @@ function loadMine(name) {
 }
 
 let lastSnapshot = '';
-async function refresh({ force = false } = {}) {
+async function refresh({ force = false, quiet = false } = {}) {
   const next = await api(`/api/events/${eventId}`);
   const snapshot = JSON.stringify([next.responses, next.final, next.suggestions, next.is_admin, next.respond_by, next.closed_reason]);
+  // Someone else replied (or locked in) while this page was open: say so instead of silently redrawing.
+  if (ev && !quiet && lastSnapshot) {
+    const had = new Set(ev.responses.map((r) => r.name.toLocaleLowerCase()));
+    const fresh = next.responses.filter((r) => !had.has(r.name.toLocaleLowerCase())).map((r) => r.name);
+    if (next.final && !ev.final && !next.is_admin) toast('🎉 The time has been locked in!');
+    else if (fresh.length) toast(`👋 ${fresh.join(', ')} just replied`);
+  }
   ev = next;
   if (!force && snapshot === lastSnapshot) return;  // nothing changed: don't disturb the page
   lastSnapshot = snapshot;
   renderGroup();
 }
+
+// Flag grids that are wider than their box (and not scrolled to the end) so the "more days" hint shows.
+function markOverflow() {
+  for (const box of document.querySelectorAll('.grid-scroll')) {
+    const more = box.scrollWidth - box.clientWidth - box.scrollLeft > 4;
+    box.classList.toggle('overflows', more);
+  }
+}
+document.addEventListener('scroll', (e) => { if (e.target.classList && e.target.classList.contains('grid-scroll')) markOverflow(); }, true);
+window.addEventListener('resize', markOverflow);
 
 // ------------------------------------------------------------------ boot
 
@@ -838,13 +1022,33 @@ async function init() {
   renderSteps();
   $('loading').hidden = true;
   $('app').hidden = false;  // shown only now, so the page doesn't rearrange itself as it loads
+  markOverflow();
 
   $('name').addEventListener('change', () => { if (!dirty) loadMine($('name').value); });
   $('name').addEventListener('input', renderSteps);
   $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
   $('save').addEventListener('click', save);
   $('savebar-save').addEventListener('click', save);
-  $('clear').addEventListener('click', () => { mine = new Set(); pollNo = new Set(); setupMyGrid.paint(); setDirty(true); });
+  // "Clear all" turns into "Undo" for a few seconds, so a mis-tap doesn't wipe everything.
+  $('clear').addEventListener('click', () => {
+    clearTimeout(clearUndo && clearUndo.timer);
+    if (clearUndo) {
+      mine = clearUndo.mine; pollNo = clearUndo.pollNo; clearUndo = null;
+      $('clear').textContent = 'Clear all';
+      setupMyGrid.paint(); setDirty(true);
+      return;
+    }
+    clearUndo = { mine, pollNo };
+    mine = new Set(); pollNo = new Set();
+    setupMyGrid.paint(); setDirty(true);
+    $('clear').hidden = false;
+    $('clear').textContent = '↩ Undo clear';
+    clearUndo.timer = setTimeout(() => {
+      clearUndo = null;
+      $('clear').textContent = 'Clear all';
+      $('clear').hidden = !!ev.closed_reason || !mine.size;
+    }, 6000);
+  });
   $('poll-list').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-ans]');
     if (b) answerPoll(+b.closest('li').dataset.start, b.dataset.ans);
@@ -864,14 +1068,42 @@ async function init() {
     setDeadline(Math.floor(new Date(v).getTime() / 1000));
   });
   $('deadline-now').addEventListener('click', () => setDeadline('now'));
+  $('deadline-quick').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-days]');
+    if (b) setDeadline(endOfDayIn(+b.dataset.days));
+  });
   $('deadline-clear').addEventListener('click', () => setDeadline(null));
   $('copy-link').addEventListener('click', async () => {
     const url = $('share-link').value;
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      try { await navigator.share({ title: ev.title, text: `When are you free for "${ev.title}"?`, url }); return; } catch {}
+      const text = ev.final ? `"${ev.title}" is set for ${fmtRange(ev.final.start, ev.final.end, true)}.` : `When are you free for "${ev.title}"?`;
+      try { await navigator.share({ title: ev.title, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
-    try { await navigator.clipboard.writeText(url); toast('🔗 Link copied — send it to the group!'); }
-    catch { $('share-link').select(); toast('Press ⌘C / Ctrl+C to copy'); }
+    if (await copyText(url)) toast('🔗 Link copied — send it to the group!');
+    else { $('share-link').select(); toast('Press ⌘C / Ctrl+C to copy'); }
+  });
+  const detailsChanged = () => {
+    $('details-save').disabled = !$('edit-title').value.trim()
+      || ($('edit-title').value.trim() === ev.title && $('edit-notes').value.trim() === ev.notes);
+  };
+  $('edit-title').addEventListener('input', detailsChanged);
+  $('edit-notes').addEventListener('input', detailsChanged);
+  $('details-save').addEventListener('click', async () => {
+    try {
+      await api(`/api/events/${ev.id}/details`, { method: 'POST', body: JSON.stringify({ title: $('edit-title').value, notes: $('edit-notes').value }) });
+      await refresh({ force: true });
+      renderHeader();
+      toast('Saved — everyone with the link sees the update');
+    } catch (err) { toast(err.message); }
+  });
+  $('copy-admin').addEventListener('click', async () => {
+    if (await copyText($('admin-link').value)) toast('🔑 Organizer link copied — keep it private');
+    else { $('admin-link').select(); toast('Press ⌘C / Ctrl+C to copy'); }
+  });
+  $('share-final').addEventListener('click', () => {
+    const f = ev.final;
+    shareText(`📅 "${ev.title}" is set for ${fmtRange(f.start, f.end, true)} (${ev.tz.split('/').pop().replace(/_/g, ' ')} time). Add it to your calendar:`,
+      eventLink(), '📣 Message copied — paste it in the group chat');
   });
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
 

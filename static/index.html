@@ -19,6 +19,7 @@
   <header class="hero">
     <h1>Find a time that works for <span class="hl">everyone</span></h1>
     <p class="sub">No accounts, no back-and-forth. Takes about 30 seconds.</p>
+    <p class="mine-jump" id="mine-jump" hidden><a href="#mine">Looking for an event you already made? <b id="mine-count"></b> ↓</a></p>
     <ol class="how">
       <li><span class="num">1</span><b>Create</b> the event</li>
       <li><span class="num">2</span><b>Share</b> the link</li>
@@ -108,7 +109,7 @@
       <div class="step-head"><span class="num">3</span><h2>Reply deadline <span class="opt-label">(optional)</span></h2></div>
       <div class="chips" id="dl-chips">
         <button type="button" class="chip-btn" data-dl="" aria-pressed="true">No deadline</button>
-        <button type="button" class="chip-btn" data-dl="1">1 day</button>
+        <button type="button" class="chip-btn" data-dl="1">Tomorrow</button>
         <button type="button" class="chip-btn" data-dl="2">2 days</button>
         <button type="button" class="chip-btn" data-dl="3">3 days</button>
         <button type="button" class="chip-btn" data-dl="7">1 week</button>
@@ -123,6 +124,12 @@
     <p class="hint tzline" id="tzline"></p>
     <p class="error" id="err"></p>
   </form>
+
+  <section class="card mine" id="mine" hidden>
+    <h2>Your events</h2>
+    <p class="hint">Events you made or replied to in this browser.</p>
+    <ul class="mine-list" id="mine-list"></ul>
+  </section>
 </main>
 
 <script>
@@ -169,11 +176,27 @@ function rangeFor(kind) {
   }
   if (kind === 'nextweek') { const mon = addDays(today, ((8 - dow) % 7) || 7); return [mon, addDays(mon, 6)]; }
 }
+// At most 31 days (the server's limit): cap the "To" picker, and pull the other date along if needed.
+function limitEnd(endChanged) {
+  if (!$('start_date').value) return;
+  const [y, m, d] = $('start_date').value.split('-').map(Number);
+  const max = iso(new Date(y, m - 1, d + 30));
+  $('end_date').max = max;
+  if ($('end_date').value > max) {
+    if (endChanged) {
+      const [ey, em, ed] = $('end_date').value.split('-').map(Number);
+      $('start_date').value = iso(new Date(ey, em - 1, ed - 30));
+      if ($('start_date').value < iso(today)) $('start_date').value = iso(today), $('end_date').value = iso(addDays(today, 30));
+      limitEnd(false);
+    } else $('end_date').value = max;
+  }
+}
 function setRange(kind) {
   const [a, b] = rangeFor(kind);
   $('start_date').value = iso(a);
   $('end_date').value = iso(b);
   press($('date-chips'), $('date-chips').querySelector(`[data-range="${kind}"]`));
+  limitEnd(false);
   summarize();
 }
 $('date-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-range]'); if (b) setRange(b.dataset.range); });
@@ -181,6 +204,7 @@ for (const id of ['start_date', 'end_date']) {
   $(id).min = iso(today);
   $(id).addEventListener('change', () => {
     if ($('end_date').value < $('start_date').value) $('end_date').value = $('start_date').value;
+    limitEnd(id === 'end_date');
     press($('date-chips'), null);
     summarize();
   });
@@ -216,7 +240,13 @@ $('respond_by').addEventListener('change', summarize);
 function deadlineTs() {
   if (deadlineDays === '') return null;
   if (deadlineDays === 'custom') return $('respond_by').value ? Math.floor(new Date($('respond_by').value).getTime() / 1000) : null;
-  return Math.floor(Date.now() / 1000) + (+deadlineDays) * 86400;
+  // End of that day (11:59 PM) rather than an odd "12:14 AM", but never after the event's last hour
+  // (the server rejects that — e.g. "1 week" on a "Next 7 days" event).
+  const n = new Date();
+  const eod = new Date(n.getFullYear(), n.getMonth(), n.getDate() + (+deadlineDays), 23, 59);
+  const [y, m, d] = ($('end_date').value || iso(eod)).split('-').map(Number);
+  const lastEnd = new Date(y, m - 1, d, +$('day_end').value || 24, 0);
+  return Math.floor(Math.min(eod, lastEnd) / 1000);
 }
 
 // ---- live summary
@@ -230,7 +260,10 @@ function summarize() {
   const dl = deadlineTs();
   $('summary').innerHTML = `<span>📅</span><span><b>${durLabel(duration)}</b> sometime ${
     a === b ? `on <b>${fmtDate(a)}</b>` : `between <b>${fmtDate(a)}</b> and <b>${fmtDate(b)}</b> (${days} days)`
-  }, <b>${hourLabel(ds)}–${hourLabel(de)}</b>${dl ? `. Replies close <b>${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b>` : ''}.</span>`;
+  }, <b>${hourLabel(ds)}–${hourLabel(de)}</b>${dl ? `. Replies close <b>${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b>` : ''}.${
+    de <= ds ? `<span class="sum-warn">⚠️ “Latest end” needs to be after “Earliest start”.</span>`
+    : duration > (de - ds) * 60 ? `<span class="sum-warn">⚠️ A ${durLabel(duration)} event doesn't fit between ${hourLabel(ds)} and ${hourLabel(de)} — make it shorter or widen the hours.</span>` : ''
+  }</span>`;
 }
 
 // ---- defaults
@@ -276,7 +309,7 @@ $('create').addEventListener('submit', async (e) => {
   try {
     const res = await fetch('/api/events', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    });
+    }).catch(() => { throw new Error("Couldn't reach the server. Check your connection and try again."); });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Could not create the event.');
     try {
@@ -291,6 +324,41 @@ $('create').addEventListener('submit', async (e) => {
     $('submit').textContent = 'Create event & add my times →';
   }
 });
+
+// ---- your events: find the ones this browser organized or answered, newest first
+(async function listMine() {
+  const ids = new Map();  // id -> 'organizer' | 'replied'
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const m = /^gs:(admin|name):([A-Za-z0-9_-]{4,32})$/.exec(localStorage.key(i));
+      if (m && ids.get(m[2]) !== 'organizer') ids.set(m[2], m[1] === 'admin' ? 'organizer' : 'replied');
+    }
+  } catch { return; }
+  if (!ids.size) return;
+  const results = await Promise.all([...ids].slice(0, 20).map(async ([id, role]) => {
+    try {
+      const r = await fetch(`/api/events/${id}`);
+      if (!r.ok) return null;
+      const e = await r.json();
+      const last = e.grid.days[e.grid.days.length - 1].date;
+      const lastEnd = Math.max(...e.grid.days.flatMap((d) => d.slots).filter((x) => x != null)) + e.slot_min * 60;
+      return { id, role, title: e.title, final: e.final, tz: e.tz, n: e.responses.length, first: e.grid.days[0].date, last,
+        past: e.now >= (e.final ? e.final.end : lastEnd) };
+    } catch { return null; }
+  }));
+  const list = results.filter(Boolean).sort((a, b) => (a.past - b.past) || b.first.localeCompare(a.first)).slice(0, 8);
+  if (!list.length) return;
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const when = (e) => e.final
+    ? '✅ ' + new Intl.DateTimeFormat(undefined, { timeZone: e.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(e.final.start * 1000))
+    : `${fmtDate(e.first)}${e.last !== e.first ? ` – ${fmtDate(e.last)}` : ''} · ${e.n} ${e.n === 1 ? 'reply' : 'replies'}`;
+  $('mine-list').innerHTML = list.map((e) => `<li${e.past ? ' class="past"' : ''}><a href="/e/${e.id}">
+    <span class="t">${esc(e.title)}</span><span class="tag">${e.role === 'organizer' ? 'Organizer' : 'Replied'}</span>
+    <span class="hint">${esc(when(e))}</span></a></li>`).join('');
+  $('mine').hidden = false;
+  $('mine-count').textContent = `Your events (${list.length})`;
+  $('mine-jump').hidden = false;
+})();
 </script>
 </body>
 </html>
