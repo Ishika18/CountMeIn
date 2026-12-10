@@ -36,6 +36,9 @@
     everyday: 'daily', anytime: 'allday', allday: 'allday', fullday: 'allday', anyday: 'daily',
     anything: 'allday', everything: 'allday', whenever: 'allday', whenevs: 'allday',
     xmas: 'christmas', wk: 'week', wks: 'week', nxt: 'next', mo: 'mon', mth: 'month',
+    // Typos of "this"/"next": too short for fuzzy matching, and missing them turns "ths Friday" into every Friday.
+    ths: 'this', thsi: 'this', tihs: 'this', htis: 'this', tis: 'this', thiis: 'this', thiss: 'this',
+    nex: 'next', enxt: 'next', nexy: 'next', nextt: 'next', nect: 'next',
   };
   // "M/W/F", "T-Th": single letters are days only inside a list.
   const LETTER = { m: 1, t: 2, w: 3, r: 4, f: 5 };
@@ -208,7 +211,8 @@
       // Short words are left alone: "might" is not "night", "expect" is not "except".
       let best = null, bestD = 99;
       for (const f of FUZZY) {
-        const max = base.length >= 9 || (base.length >= 7 && WEEKDAY_WORDS.has(f)) ? 2 : base.length >= 6 ? 1 : 0;
+        const max = base.length >= 9 || (base.length >= 7 && WEEKDAY_WORDS.has(f)) ? 2
+          : base.length >= 6 || (base.length === 5 && WEEKDAY_WORDS.has(f)) ? 1 : 0;  // "frday", "mnday"
         const dd = distance(base, f);
         if (dd <= max && dd < bestD) { best = f; bestD = dd; }
       }
@@ -623,6 +627,21 @@
           if (nx && nx.t === 'day' && nx.days.length === 1) {
             const from = x.t === 'next' ? base : today;
             const iso = addDays(from, (nx.days[0] - WD(from) + 7) % 7);
+            // "this Friday and Saturday", "this Fri/Sat", "next Fri-Sun": the word covers every day in the list,
+            // each the first one on or after the day before it (a plural, "and Saturdays", means every Saturday).
+            const list = [iso];
+            let j = i + 2;
+            const nextDay = (t) => t && t.t === 'day' && t.days.length === 1 && !t.weekend && !/days$/.test(t.raw);
+            for (;;) {
+              const sep = toks[j], d = toks[j + 1];
+              if (!sep || !['and', 'or', 'comma', 'slash', 'to'].includes(sep.t) || !nextDay(d)) break;
+              const prev = list[list.length - 1];
+              const to = addDays(prev, ((d.days[0] - WD(prev) + 6) % 7) + 1);
+              if (sep.t === 'to') for (let k = addDays(prev, 1); k <= to; k = addDays(k, 1)) list.push(k);
+              else list.push(to);
+              j += 2;
+            }
+            if (list.length > 1) return { list, n: j - i, label: list.map(dateLabel).join(', ') };
             return one(iso, 2, dateLabel(iso));
           }
           if (nx && nx.t === 'weekword') return spanOf(base, addDays(base, 6), 2, `${thisNext} week`);
@@ -717,6 +736,7 @@
       }
       const one = readOneDate(i);
       if (!one) return null;
+      if (one.list) return { kind: 'list', ...one };
       if (!one.iso) return { kind: 'span', ...one };
       // "Dec 18-22", "Dec 28 - Jan 3", "the 18th to the 22nd", "between the 18th and 20th"
       const sep = toks[i + one.n];

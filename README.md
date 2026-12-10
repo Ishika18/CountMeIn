@@ -86,7 +86,8 @@ Settings: `PORT=9000 python3 server.py`, `DB_PATH=/path/to/file.db`.
     - repeats: every other Monday, every 3rd Tuesday, biweekly, every other week/day/weekend,
       first Monday, last Friday of the month
     - dates: Dec 18, 12/18, the 18th, Dec 14, 15 and 16, Dec 28 – Jan 3, Christmas Eve, New Year's Eve, Thanksgiving
-    - relative dates: today, tomorrow, this Saturday, next Monday, this/next week or weekend, early next week,
+    - relative dates: today, tomorrow, this Saturday, next Monday, this Fri and Sat, next Fri–Sun,
+      this/next week or weekend, early next week,
       rest of the week, the week of Dec 14, week 2
     - date limits: from Dec 21, after Christmas, until the 20th, starting next week
     - times: after 6, 2–5pm, 6:30, 1830, 9ish, half past 6, six to nine, 7 in the evening, 6 till late,
