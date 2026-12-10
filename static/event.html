@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GroupScheduler</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="wrap">
+  <a class="brand" href="/">
+    <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9.5h18M8 2.5v3M16 2.5v3M8.5 15l2.2 2.2L15.5 13"/></svg></span>
+    GroupScheduler
+  </a>
+
+  <p class="loading" id="loading">Loading…</p>
+  <div class="card empty-state" id="load-error-box" hidden>
+    <span class="icon">🔍</span>
+    <h2 id="load-error"></h2>
+    <p><a class="btn primary" href="/" style="margin-top:12px">Create a new event</a></p>
+  </div>
+
+  <div id="app" hidden>
+    <!-- Event header -->
+    <section class="card">
+      <div class="kicker" id="kicker">You're invited</div>
+      <h1 id="title"></h1>
+      <div class="meta">
+        <span class="pill" id="m-organizer"></span>
+        <span class="pill" id="m-duration"></span>
+        <span class="pill" id="m-tz"></span>
+      </div>
+      <p class="notes" id="notes" hidden></p>
+      <div class="deadline" id="deadline" hidden></div>
+      <div class="share">
+        <input id="share-link" readonly aria-label="Link to share" onclick="this.select()">
+        <button class="btn primary" id="copy-link">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>
+          Copy invite link
+        </button>
+      </div>
+      <details class="admin" id="admin-box" hidden>
+        <summary><i class="e">⚙️</i>Organizer settings</summary>
+        <div class="admin-section">
+          <span class="label">Response deadline</span>
+          <p>After the deadline nobody can add or change times. You still pick the final time.</p>
+          <div class="deadline-edit">
+            <input id="deadline-input" type="datetime-local" aria-label="Responses close at">
+            <button class="btn small" id="deadline-save">Set</button>
+            <button class="btn small" id="deadline-now">Close now</button>
+            <button class="btn small link" id="deadline-clear">Remove</button>
+          </div>
+        </div>
+        <div class="admin-section">
+          <span class="label">Your private organizer link</span>
+          <p>Open this on another device to manage the event from there. Don't share it.</p>
+          <input id="admin-link" readonly onclick="this.select()">
+        </div>
+      </details>
+    </section>
+
+    <!-- Final time -->
+    <section class="card final" id="final" hidden>
+      <span class="confetti" aria-hidden="true">🎉</span>
+      <div class="kicker">It's happening</div>
+      <div class="when" id="final-when"></div>
+      <div class="status" id="final-who"></div>
+      <div class="cal-buttons">
+        <a class="btn good" id="cal-google" target="_blank" rel="noopener">Add to Google Calendar</a>
+        <a class="btn" id="cal-outlook" target="_blank" rel="noopener">Outlook</a>
+        <a class="btn" id="cal-ics">Apple / .ics</a>
+        <button class="btn link" id="unlock" hidden>Change time</button>
+      </div>
+    </section>
+
+    <div class="cols">
+      <!-- My availability -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>When are you free?</h2>
+            <p id="drag-hint" class="hint">Times shown in <span id="tz-short"></span></p>
+          </div>
+          <button class="btn link small" id="clear">Clear all</button>
+        </div>
+        <div class="closed-note" id="closed-note" hidden></div>
+        <div id="edit-area">
+          <ol class="steps">
+            <li id="step-name"><span class="num">1</span><div style="flex:1"><div class="name-row">
+              <input id="name" placeholder="Your name" maxlength="60" autocomplete="given-name" autocapitalize="words" aria-label="Your name">
+            </div></div></li>
+            <li id="step-drag" class="top"><span class="num">2</span><div class="step-body">
+              <div class="quick-entry" id="quick-entry">
+              <span id="quick-lead">Type when you're free, or drag over the times on the grid (tap a day for all of it):</span>
+              <div class="quick">
+                <textarea id="quick-text" rows="2" maxlength="400" placeholder="e.g. Thursday and Monday evenings, Saturday after 2pm" aria-label="Type when you're free" aria-describedby="quick-hint"></textarea>
+                <p class="hint quick-hint" id="quick-hint">Days, dates and times all work: “weekdays after 6 except Friday”, “Sat 10–2”, “Dec 18 all day”.</p>
+                <div class="quick-out" id="quick-out" hidden aria-live="polite">
+                  <div class="qchips" id="quick-chips"></div>
+                  <div class="quick-note" id="quick-note"></div>
+                  <div class="quick-actions">
+                    <button class="btn primary small" id="quick-apply">Fill in grid</button>
+                    <button class="btn link small" id="quick-replace" hidden>Replace all my times instead</button>
+                    <button class="btn link small" id="quick-undo" hidden>Undo</button>
+                    <span class="hint" id="quick-count"></span>
+                  </div>
+                </div>
+              </div>
+              </div>
+              <div class="poll-box" id="poll" hidden>
+                <span id="poll-lead">Or just answer these — the times that work best for the group so far:</span>
+                <ul class="poll" id="poll-list"></ul>
+                <div class="poll-foot">
+                  <span class="hint" id="poll-other"></span>
+                  <button class="btn link small" id="poll-toggle" aria-expanded="false" aria-controls="my-grid-wrap">Show the grid</button>
+                </div>
+              </div>
+            </div></li>
+            <li id="step-save"><span class="num">3</span><span><button class="btn primary small" id="save">Save my times</button></span></li>
+          </ol>
+          <div class="status status-line" id="save-status"></div>
+        </div>
+        <div id="my-grid-wrap">
+          <div class="grid-scroll"><table class="grid edit" id="my-grid"></table></div>
+          <div class="legend">
+            <span><span class="sw" style="background:var(--good-cell)"></span> Free</span>
+            <span><span class="sw" style="background:var(--cell)"></span> Not free</span>
+            <span><span class="sw" style="background:var(--cell-past)"></span> Past</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Group availability -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Everyone's availability</h2>
+            <p class="hint" id="resp-count"></p>
+          </div>
+        </div>
+        <div class="people" id="people"></div>
+        <div class="grid-scroll"><table class="grid heat" id="group-grid"></table></div>
+        <div class="legend">
+          <span>Fewer <span class="ramp"></span> More</span>
+          <span><span class="sw" style="background:var(--good-cell)"></span> Everyone</span>
+        </div>
+        <div class="cell-info" id="cell-info"><i class="e">👆</i>Hover or tap a time to see who's free.</div>
+      </section>
+    </div>
+
+    <!-- Best times -->
+    <section class="card" id="best">
+      <div class="best-head">
+        <h2><i class="e">✨</i>Best times</h2>
+      </div>
+      <p class="hint" id="best-hint"></p>
+      <ul class="sugg" id="suggestions"></ul>
+    </section>
+  </div>
+</main>
+
+<div class="savebar" id="savebar" hidden>
+  <span id="savebar-text">Unsaved changes</span>
+  <button class="btn primary small" id="savebar-save">Save my times</button>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/static/quicktype.js"></script>
+<script src="/static/event.js"></script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GroupScheduler · Find a time for everyone</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="wrap narrow">
+  <a class="brand" href="/">
+    <span class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9.5h18M8 2.5v3M16 2.5v3M8.5 15l2.2 2.2L15.5 13"/></svg></span>
+    GroupScheduler
+  </a>
+
+  <header class="hero">
+    <h1>Find a time that works for <span class="hl">everyone</span></h1>
+    <p class="sub">No accounts, no back-and-forth. Takes about 30 seconds.</p>
+    <ol class="how">
+      <li><span class="num">1</span><b>Create</b> the event</li>
+      <li><span class="num">2</span><b>Share</b> the link</li>
+      <li><span class="num">3</span><b>Pick</b> the best time</li>
+    </ol>
+  </header>
+
+  <form id="create" class="card" novalidate>
+    <!-- Step 1 -->
+    <section class="step">
+      <div class="step-head"><span class="num">1</span><h2>What's the plan?</h2></div>
+      <div class="field">
+        <label for="title">Event name</label>
+        <input id="title" class="big" placeholder="e.g. Dinner at Luca's" maxlength="120" required autofocus aria-describedby="title-err">
+        <p class="field-err" id="title-err" aria-live="polite"></p>
+      </div>
+      <div class="field">
+        <label for="organizer">Your name</label>
+        <input id="organizer" placeholder="Alex" maxlength="60" required autocomplete="given-name" autocapitalize="words" aria-describedby="organizer-err">
+        <p class="field-err" id="organizer-err" aria-live="polite"></p>
+      </div>
+      <details class="more" id="notes-box">
+        <summary>Add a note or location</summary>
+        <textarea id="notes" maxlength="1000" placeholder="123 Main St — bring a board game!"></textarea>
+      </details>
+    </section>
+
+    <!-- Step 2 -->
+    <section class="step">
+      <div class="step-head"><span class="num">2</span><h2>When could it happen?</h2></div>
+
+      <div class="field">
+        <span class="label">How long?</span>
+        <div class="chips" id="dur-chips">
+          <button type="button" class="chip-btn" data-min="30">30 min</button>
+          <button type="button" class="chip-btn" data-min="60">1 h</button>
+          <button type="button" class="chip-btn" data-min="90">1½ h</button>
+          <button type="button" class="chip-btn" data-min="120">2 h</button>
+          <button type="button" class="chip-btn" data-min="180">3 h</button>
+          <button type="button" class="chip-btn" data-min="240">4 h</button>
+          <select id="duration" aria-label="Other duration"></select>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label">Which days?</span>
+        <div class="chips" id="date-chips">
+          <button type="button" class="chip-btn" data-range="week">Next 7 days</button>
+          <button type="button" class="chip-btn" data-range="weekend">This weekend</button>
+          <button type="button" class="chip-btn" data-range="nextweek">Next week</button>
+          <button type="button" class="chip-btn" data-range="2weeks">Next 2 weeks</button>
+        </div>
+        <div class="row custom">
+          <div>
+            <label for="start_date" class="hint">From</label>
+            <input id="start_date" type="date" required>
+          </div>
+          <div>
+            <label for="end_date" class="hint">To</label>
+            <input id="end_date" type="date" required>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label">What time of day?</span>
+        <div class="chips" id="time-chips">
+          <button type="button" class="chip-btn" data-hours="9-17">☀️ Daytime</button>
+          <button type="button" class="chip-btn" data-hours="17-23">🌙 Evening</button>
+          <button type="button" class="chip-btn" data-hours="9-22">🕘 Any time</button>
+        </div>
+        <div class="row custom">
+          <div>
+            <label for="day_start" class="hint">Earliest start</label>
+            <select id="day_start"></select>
+          </div>
+          <div>
+            <label for="day_end" class="hint">Latest end</label>
+            <select id="day_end"></select>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step 3 -->
+    <section class="step">
+      <div class="step-head"><span class="num">3</span><h2>Reply deadline <span class="opt-label">(optional)</span></h2></div>
+      <div class="chips" id="dl-chips">
+        <button type="button" class="chip-btn" data-dl="" aria-pressed="true">No deadline</button>
+        <button type="button" class="chip-btn" data-dl="1">1 day</button>
+        <button type="button" class="chip-btn" data-dl="2">2 days</button>
+        <button type="button" class="chip-btn" data-dl="3">3 days</button>
+        <button type="button" class="chip-btn" data-dl="7">1 week</button>
+        <button type="button" class="chip-btn" data-dl="custom">Pick a time…</button>
+      </div>
+      <input id="respond_by" type="datetime-local" hidden aria-label="Responses close at">
+      <p class="hint">After the deadline, people can't add or change their times. You can extend it later.</p>
+    </section>
+
+    <div class="summary" id="summary"></div>
+    <button class="btn primary block" type="submit" id="submit">Create event &amp; add my times →</button>
+    <p class="hint tzline" id="tzline"></p>
+    <p class="error" id="err"></p>
+  </form>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+$('tzline').textContent = `🌐 Times are in your time zone (${tz}). Friends elsewhere see the same grid.`;
+
+// ---- options
+const durLabel = (m) => { const h = Math.floor(m / 60), r = m % 60; return h ? `${h} h${r ? ' 30 min' : ''}` : '30 min'; };
+$('duration').add(new Option('Other…', '', false, false));
+for (let m = 30; m <= 720; m += 30) $('duration').add(new Option(durLabel(m), m));
+const hourLabel = (h) => h === 0 || h === 24 ? 'Midnight' : h === 12 ? 'Noon' : `${h % 12} ${h < 12 ? 'AM' : 'PM'}`;
+for (let h = 0; h <= 23; h++) $('day_start').add(new Option(hourLabel(h), h));
+for (let h = 1; h <= 24; h++) $('day_end').add(new Option(hourLabel(h), h));
+
+// ---- chip groups
+function press(group, btn) {
+  for (const b of group.querySelectorAll('.chip-btn')) b.setAttribute('aria-pressed', String(b === btn));
+}
+
+let duration = 120;
+function setDuration(m, fromSelect) {
+  duration = m;
+  const chip = $('dur-chips').querySelector(`[data-min="${m}"]`);
+  press($('dur-chips'), chip);
+  $('duration').value = chip ? '' : String(m);
+  $('duration').classList.toggle('active', !chip);
+  summarize();
+}
+$('dur-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-min]'); if (b) setDuration(+b.dataset.min); });
+$('duration').addEventListener('change', () => { if ($('duration').value) setDuration(+$('duration').value); });
+
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const today = new Date();
+function rangeFor(kind) {
+  const dow = today.getDay(); // 0 Sun … 6 Sat
+  if (kind === 'week') return [today, addDays(today, 6)];
+  if (kind === '2weeks') return [today, addDays(today, 13)];
+  if (kind === 'weekend') {
+    if (dow === 0) return [today, today];
+    if (dow === 6) return [today, addDays(today, 1)];
+    return [addDays(today, 6 - dow), addDays(today, 7 - dow)];
+  }
+  if (kind === 'nextweek') { const mon = addDays(today, ((8 - dow) % 7) || 7); return [mon, addDays(mon, 6)]; }
+}
+function setRange(kind) {
+  const [a, b] = rangeFor(kind);
+  $('start_date').value = iso(a);
+  $('end_date').value = iso(b);
+  press($('date-chips'), $('date-chips').querySelector(`[data-range="${kind}"]`));
+  summarize();
+}
+$('date-chips').addEventListener('click', (e) => { const b = e.target.closest('[data-range]'); if (b) setRange(b.dataset.range); });
+for (const id of ['start_date', 'end_date']) {
+  $(id).min = iso(today);
+  $(id).addEventListener('change', () => {
+    if ($('end_date').value < $('start_date').value) $('end_date').value = $('start_date').value;
+    press($('date-chips'), null);
+    summarize();
+  });
+}
+
+function setHours(a, b) {
+  $('day_start').value = a; $('day_end').value = b;
+  press($('time-chips'), $('time-chips').querySelector(`[data-hours="${a}-${b}"]`));
+  summarize();
+}
+$('time-chips').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-hours]');
+  if (btn) { const [a, b] = btn.dataset.hours.split('-').map(Number); setHours(a, b); }
+});
+for (const id of ['day_start', 'day_end']) $(id).addEventListener('change', () => setHours(+$('day_start').value, +$('day_end').value));
+
+let deadlineDays = '';
+$('dl-chips').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-dl]');
+  if (!b) return;
+  deadlineDays = b.dataset.dl;
+  press($('dl-chips'), b);
+  $('respond_by').hidden = deadlineDays !== 'custom';
+  if (deadlineDays === 'custom') {
+    if (!$('respond_by').value) $('respond_by').value = `${iso(addDays(today, 2))}T18:00`;
+    $('respond_by').focus();
+  }
+  summarize();
+});
+$('respond_by').min = `${iso(today)}T00:00`;
+$('respond_by').addEventListener('change', summarize);
+
+function deadlineTs() {
+  if (deadlineDays === '') return null;
+  if (deadlineDays === 'custom') return $('respond_by').value ? Math.floor(new Date($('respond_by').value).getTime() / 1000) : null;
+  return Math.floor(Date.now() / 1000) + (+deadlineDays) * 86400;
+}
+
+// ---- live summary
+const fmtDate = (s) => new Date(`${s}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+function summarize() {
+  const a = $('start_date').value, b = $('end_date').value;
+  const ds = +$('day_start').value, de = +$('day_end').value;
+  if (!a || !b) return ($('summary').hidden = true);
+  $('summary').hidden = false;
+  const days = Math.round((new Date(b) - new Date(a)) / 86400000) + 1;
+  const dl = deadlineTs();
+  $('summary').innerHTML = `<span>📅</span><span><b>${durLabel(duration)}</b> sometime ${
+    a === b ? `on <b>${fmtDate(a)}</b>` : `between <b>${fmtDate(a)}</b> and <b>${fmtDate(b)}</b> (${days} days)`
+  }, <b>${hourLabel(ds)}–${hourLabel(de)}</b>${dl ? `. Replies close <b>${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b>` : ''}.</span>`;
+}
+
+// ---- defaults
+setDuration(120);
+setRange('week');
+setHours(9, 22);
+try { $('organizer').value = localStorage.getItem('gs:lastName') || ''; } catch {}
+
+// ---- inline field errors: show the message right under the field, not offscreen at the bottom
+function fieldError(id, msg) {
+  $(`${id}-err`).textContent = msg;
+  $(id).setAttribute('aria-invalid', 'true');
+  $(id).focus({ preventScroll: true });
+  $(id).scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+for (const id of ['title', 'organizer']) {
+  $(id).addEventListener('input', () => { $(`${id}-err`).textContent = ''; $(id).removeAttribute('aria-invalid'); });
+}
+
+// ---- submit
+$('create').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('err').textContent = '';
+  const body = {
+    title: $('title').value.trim(),
+    organizer: $('organizer').value.trim(),
+    duration_min: duration,
+    start_date: $('start_date').value,
+    end_date: $('end_date').value,
+    day_start: +$('day_start').value,
+    day_end: +$('day_end').value,
+    notes: $('notes').value.trim(),
+    tz,
+    respond_by: deadlineTs(),
+  };
+  if (!body.title) return fieldError('title', 'Give your event a name.');
+  if (!body.organizer) return fieldError('organizer', 'Add your name so friends know who invited them.');
+  if (body.day_end <= body.day_start) return ($('err').textContent = '“Latest end” needs to be after “Earliest start”.');
+  if (body.duration_min > (body.day_end - body.day_start) * 60) return ($('err').textContent = `The event (${durLabel(body.duration_min)}) doesn't fit between ${hourLabel(body.day_start)} and ${hourLabel(body.day_end)}.`);
+
+  $('submit').disabled = true;
+  $('submit').textContent = 'Creating…';
+  try {
+    const res = await fetch('/api/events', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not create the event.');
+    try {
+      localStorage.setItem(`gs:admin:${data.id}`, data.admin_token);
+      localStorage.setItem(`gs:name:${data.id}`, body.organizer);
+      localStorage.setItem('gs:lastName', body.organizer);
+    } catch {}
+    location.href = `/e/${data.id}#admin=${encodeURIComponent(data.admin_token)}`;
+  } catch (err) {
+    $('err').textContent = err.message;
+    $('submit').disabled = false;
+    $('submit').textContent = 'Create event & add my times →';
+  }
+});
+</script>
+</body>
+</html>
