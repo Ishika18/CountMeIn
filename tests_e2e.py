@@ -1,4 +1,4 @@
-"""End-to-end API tests for GroupScheduler. Usage: python3 e2e_api.py http://127.0.0.1:8799"""
+"""End-to-end API tests for Count Me In. Usage: python3 e2e_api.py http://127.0.0.1:8799"""
 import json, sys, time, urllib.request, urllib.error
 from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo

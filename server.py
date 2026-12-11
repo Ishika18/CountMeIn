@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GroupScheduler — find a time that works for everyone.
+"""Count Me In — find a time that works for everyone.
 
 Zero dependencies: Python 3.9+ standard library only (http.server + sqlite3).
 Run:  python3 server.py        then open http://localhost:8765
@@ -34,7 +34,7 @@ SMTP_HOST = os.environ.get("SMTP_HOST", "")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USER = os.environ.get("SMTP_USER", "")
 SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
-SMTP_FROM = os.environ.get("SMTP_FROM", "") or SMTP_USER or "groupscheduler@localhost"
+SMTP_FROM = os.environ.get("SMTP_FROM", "") or SMTP_USER or "countmein@localhost"
 OUTBOX_DIR = Path(os.environ.get("OUTBOX_DIR", str(ROOT / "outbox")))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")   # link base used in emails; defaults to the request's
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -461,16 +461,16 @@ def ics_bytes(ev, start, base_url):
     end = start + ev["duration_min"] * 60
     fmt = lambda s: datetime.fromtimestamp(s, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     link = f"{base_url}/e/{ev['id']}"
-    desc = (ev["notes"] + "\n\n" if ev["notes"] else "") + f"Scheduled with GroupScheduler: {link}"
+    desc = (ev["notes"] + "\n\n" if ev["notes"] else "") + f"Scheduled with Count Me In: {link}"
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//GroupScheduler//EN",
+        "PRODID:-//CountMeIn//EN",
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
         "BEGIN:VEVENT",
         # The locked-in time keeps one UID, so a "new time" invite replaces the old calendar entry.
-        f"UID:{ev['id']}{'-final' if start == ev['final_start'] else f'-{start}'}@groupscheduler",
+        f"UID:{ev['id']}{'-final' if start == ev['final_start'] else f'-{start}'}@countmein",
         f"SEQUENCE:{now_ts() // 60}",
         f"DTSTAMP:{fmt(now_ts())}",
         f"DTSTART:{fmt(start)}",
@@ -530,9 +530,9 @@ def locked_in_message(ev, start, base_url, name, email, changed):
     gcal = google_cal_link(ev, start, link)
     msg = EmailMessage()
     msg["Subject"] = f"{'New time' if changed else 'Time locked in'}: {ev['title']} — {when}"
-    msg["From"] = formataddr(("GroupScheduler", SMTP_FROM))
+    msg["From"] = formataddr(("Count Me In", SMTP_FROM))
     msg["To"] = formataddr((name, email))
-    msg["Message-ID"] = make_msgid(domain="groupscheduler")
+    msg["Message-ID"] = make_msgid(domain="countmein")
     lead = (f"{ev['organizer']} changed the time for {ev['title']}." if changed
             else f"{ev['organizer']} locked in the time for {ev['title']}.")
     notes = f"\n{ev['notes']}\n" if ev["notes"] else ""
@@ -544,7 +544,7 @@ def locked_in_message(ev, start, base_url, name, email, changed):
         f"  Google Calendar: {gcal}\n"
         f"  Apple / Outlook: open the attached invite.ics\n\n"
         f"Event page: {link}\n\n"
-        f"You're getting this because you left your email on this GroupScheduler event.\n"
+        f"You're getting this because you left your email on this Count Me In event.\n"
     )
     e = html_escape
     notes_html = f'<p style="margin:0 0 16px;color:#555;white-space:pre-line">{e(ev["notes"])}</p>' if ev["notes"] else ""
@@ -563,7 +563,7 @@ def locked_in_message(ev, start, base_url, name, email, changed):
   </p>
   {old_html}
   <p style="margin:0;font-size:14px"><a href="{e(link)}" style="color:#6b5cff">Open the event page</a></p>
-  <p style="margin:20px 0 0;font-size:12px;color:#888">You’re getting this because you left your email on this GroupScheduler event.</p>
+  <p style="margin:20px 0 0;font-size:12px;color:#888">You’re getting this because you left your email on this Count Me In event.</p>
 </div></body></html>""", subtype="html")
     msg.add_attachment(ics_bytes(ev, start, base_url), maintype="text", subtype="calendar",
                        filename="invite.ics", params={"method": "PUBLISH"})
@@ -620,7 +620,7 @@ ID = r"([A-Za-z0-9_-]{4,32})"
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "GroupScheduler/1.0"
+    server_version = "CountMeIn/1.0"
 
     def do_GET(self):
         self._dispatch("GET")
@@ -717,7 +717,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     init_db()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"GroupScheduler running → http://localhost:{PORT}  (Ctrl+C to stop)")
+    print(f"Count Me In running → http://localhost:{PORT}  (Ctrl+C to stop)")
     if SMTP_HOST:
         print(f"Email alerts: sending via {SMTP_HOST}:{SMTP_PORT} as {SMTP_FROM}")
     else:

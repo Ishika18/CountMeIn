@@ -1,4 +1,4 @@
-// GroupScheduler — event page
+// Count Me In — event page
 const $ = (id) => document.getElementById(id);
 const eventId = location.pathname.split('/').filter(Boolean)[1];
 
@@ -128,7 +128,7 @@ function avatarStack(names, max = 5) {
 
 const utcStamp = (s) => new Date(s * 1000).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 const eventLink = () => `${location.origin}/e/${ev.id}`;
-const details = () => (ev.notes ? `${ev.notes}\n\n` : '') + `Scheduled with GroupScheduler: ${eventLink()}`;
+const details = () => (ev.notes ? `${ev.notes}\n\n` : '') + `Scheduled with Count Me In: ${eventLink()}`;
 
 function calendarLinks(start, end) {
   const q = (o) => new URLSearchParams(o).toString();
@@ -554,7 +554,7 @@ function setShowAll(v) {
 // ------------------------------------------------------------------ rendering
 
 function renderHeader() {
-  document.title = `${ev.title} · GroupScheduler`;
+  document.title = `${ev.title} · Count Me In`;
   $('kicker').textContent = ev.is_admin ? 'Your event' : `${ev.organizer} invited you`;
   $('title').textContent = ev.title;
   const pill = (el, icon, text) => { el.innerHTML = `<span aria-hidden="true">${icon}</span>`; el.append(text); };

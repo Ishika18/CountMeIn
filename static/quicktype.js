@@ -1,4 +1,4 @@
-// GroupScheduler — turn typed availability into grid slots.
+// Count Me In — turn typed availability into grid slots.
 // "Thursday evenings, every other Monday after 6, not next week" → the matching 30-minute slots.
 // Pure functions, no dependencies. Exposes window.QuickType.parse(text, ctx).
 (function (root) {

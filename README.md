@@ -1,4 +1,4 @@
-# GroupScheduler
+# Count Me In
 
 Find a time that works for a group of friends.
 
