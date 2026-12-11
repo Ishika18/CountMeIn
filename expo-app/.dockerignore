@@ -1,0 +1,11 @@
+node_modules
+dist
+dist-server
+.data
+outbox
+.expo
+ios
+android
+*.log
+.env
+.env.*

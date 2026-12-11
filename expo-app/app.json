@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "Count Me In",
+    "slug": "count-me-in",
+    "scheme": "countmein",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.countmein.mobile",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "app.countmein.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#5B4FE0",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.VIBRATE"
+      ]
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/favicon.png",
+      "name": "Count Me In",
+      "shortName": "Count Me In",
+      "themeColor": "#5B4FE0",
+      "backgroundColor": "#F6F4EF"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "backgroundColor": "#F6F4EF",
+          "dark": {
+            "backgroundColor": "#121117"
+          }
+        }
+      ],
+      "expo-web-browser"
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+# One-click hosting for the Expo version (expo-app/): web app + API on Render.
+# Database: paste a Postgres URL when Render asks for DATABASE_URL. Neon's free tier
+# (https://neon.tech) doesn't expire. Supabase, Render Postgres or any other Postgres works too.
+# The server refuses to start on Render without DATABASE_URL, because Render's disk is wiped on
+# every restart and every event would be lost.
+services:
+  - type: web
+    name: count-me-in
+    runtime: docker
+    rootDir: expo-app
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false          # Render asks for it when you create the service
+      # Optional: email alerts. Leave SMTP_HOST blank to skip them.
+      # Render's FREE plan blocks ports 25, 465 and 587, so on it use a provider that also listens
+      # on another port: e.g. Resend (smtp.resend.com, SMTP_PORT=2587) or Brevo (port 2525).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+      # Optional: your own domain (e.g. https://countmein.example.com) for links in emails.
+      # Without it, Render's own address (RENDER_EXTERNAL_URL) is used.
+      - key: PUBLIC_URL
+        sync: false

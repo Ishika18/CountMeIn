@@ -6,6 +6,11 @@ Find a time that works for a group of friends.
 |---|---|
 | ![Typing availability in plain words](docs/images/02-type-availability.png) | ![Ranked best times](docs/images/03-best-times.png) |
 
+> **Website, iPhone and Android apps:** [`expo-app/`](expo-app/) is the same app rebuilt with
+> React Native + Expo. One codebase runs on all three, with a Node server and Postgres that can be
+> hosted with one click (Render + Neon). See [expo-app/README.md](expo-app/README.md).
+> This folder's Python version stays as the zero-dependency original.
+
 ## How it works
 
 1. **Create an event**: name, how long it runs, which dates, and earliest/latest hours.

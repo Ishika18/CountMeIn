@@ -1,0 +1,132 @@
+# Count Me In — Expo version (web · iOS · Android)
+
+The same app as the Python version in the parent folder, rebuilt with **React Native + Expo** so one
+codebase runs as a **website**, an **iPhone app** and an **Android app**, all sharing one server and database.
+
+Every feature of the original is here: typing availability in plain words ("weekdays after 6 except
+Friday"), drag-to-select grid, quick Yes/No poll, heatmap, ranked best times, lock-in with calendar
+buttons and email invites, reply deadlines, organizer settings, "your events" list, time-zone hints.
+
+## How it's put together (and why)
+
+```
+┌──────────── one Expo codebase (src/) ───────────┐
+│  Web (react-native-web)   iOS app    Android app │
+└───────────────┬─────────────────────────────────┘
+                │ JSON over HTTPS (same API as the Python server)
+┌───────────────▼────────────────┐      ┌───────────────────────┐
+│  Node server (server/)         │─────▶│  Postgres             │
+│  • /api/*  (port of server.py) │      │  Neon / Supabase /    │
+│  • serves the built website    │      │  Render / any Postgres│
+└────────────────────────────────┘      └───────────────────────┘
+```
+
+- **One server does both jobs**: it serves the API *and* the exported website, like the Python app did.
+  That's one thing to deploy (a Docker image or `npm run build && npm run start:prod`), on any host.
+- **Postgres** is the database everywhere. Hosted, it's whatever `DATABASE_URL` points at;
+  [Neon](https://neon.tech)'s free tier is the recommended default (serverless, doesn't expire).
+  **Locally there's nothing to install**: without `DATABASE_URL` the server runs
+  [PGlite](https://pglite.dev), the real Postgres compiled to WebAssembly, inside the Node process
+  (data in `.data/pglite`). Same SQL in development and production.
+- **Phones talk to the same server.** The apps are built in the cloud with Expo's build service
+  (EAS), so no Xcode or Android Studio is needed. Set `EXPO_PUBLIC_API_URL` to your server's address.
+- The API is the same as the Python server's, so the original `tests_e2e.py` passes against it
+  (copied here as `tests/api_test.py`).
+
+## Run it on your computer
+
+Needs Node.js 22+.
+
+```bash
+cd expo-app
+npm install
+npm run dev
+```
+
+That starts the API (http://localhost:8787, embedded Postgres) and the Expo dev server. Then:
+
+- **Web:** press `w` (opens http://localhost:8081).
+- **Your phone:** install **Expo Go** from the App Store / Play Store and scan the QR code (same Wi-Fi).
+  The app finds the API on your computer automatically.
+- **Simulators:** press `i` (needs Xcode) or `a` (needs Android Studio).
+
+To try the production build locally (what gets deployed):
+
+```bash
+npm run build          # exports the website to dist/ and bundles the server to dist-server/
+npm run start:prod     # http://localhost:8787 serves the website + API
+```
+
+## Put it online
+
+### 1. Database (2 minutes)
+
+Create a free Postgres database at [neon.tech](https://neon.tech) (or Supabase → Project settings →
+Database → connection string). Copy the connection string, e.g.
+`postgres://user:pass@ep-xxx.neon.tech/neondb?sslmode=require`. Tables are created automatically on first start.
+
+### 2. Website + API
+
+**Render (simplest):** the repo has a `render.yaml` at its root. In Render choose
+*New → Blueprint*, pick this repo, paste the `DATABASE_URL` when asked, and deploy.
+You get `https://count-me-in.onrender.com` (or similar), serving the website and the API.
+
+**Anywhere that runs Docker** (Fly.io, Railway, Google Cloud Run, a VPS):
+
+```bash
+docker build -t count-me-in .
+docker run -p 8787:8787 -e DATABASE_URL='postgres://…' count-me-in
+```
+
+**Without Docker:** `npm ci && npm run build && DATABASE_URL=… npm run start:prod`.
+
+| Setting | Meaning |
+|---|---|
+| `DATABASE_URL` | Postgres connection string. Unset → embedded PGlite in `PGLITE_DIR` (fine for trying it; use a volume) |
+| `PORT` | default `8787` |
+| `PUBLIC_URL` | address used for links in emails (defaults to the address the request came in on) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | email alerts through any SMTP service (Resend, Postmark, SendGrid, Gmail app password). Unset → emails are saved as `.eml` files in `OUTBOX_DIR` |
+| `PGLITE_DIR`, `OUTBOX_DIR`, `WEB_DIR` | where the embedded database, unsent emails and the website build live |
+
+### 3. iPhone and Android apps
+
+1. Put your server's address in `eas.json` → `build.base.env.EXPO_PUBLIC_API_URL`
+   (and optionally `EXPO_PUBLIC_WEB_URL` if the website lives somewhere else). Shared links point there.
+2. Change the bundle id `app.countmein.mobile` in `app.json` to one you own.
+3. Build in the cloud (free Expo account; no Mac needed for Android, and none needed for iOS either):
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest build --platform android --profile preview     # an .apk to install directly
+npx eas-cli@latest build --platform all --profile production       # store builds
+npx eas-cli@latest submit --platform ios                           # App Store (needs an Apple developer account)
+npx eas-cli@latest submit --platform android                       # Play Store (needs a Play developer account)
+```
+
+Shared links are normal web links, so friends without the app just use the website. People with the
+app can paste a link on its home screen ("Got an invite link?") to open it in the app.
+
+## Tests
+
+```bash
+npm run typecheck
+npm run server &                                     # API on :8787
+python3 tests/api_test.py http://127.0.0.1:8787      # 97 API checks (same as the Python version's)
+npm run build:web && ../.venv/bin/python tests/e2e.py   # end-to-end UX run in Chrome
+```
+
+`tests/e2e.py` plays an organizer on a laptop and two friends on phones (touch, dark mode, another
+time zone) through the whole flow, about 60 checks, and saves screenshots to `tests/e2e-shots/`.
+It needs Playwright and Google Chrome:
+`python3 -m venv ../.venv && ../.venv/bin/pip install playwright`.
+
+## Layout
+
+```
+src/app/          screens (Expo Router): index.tsx = create page, e/[id].tsx = event page
+src/components/   grid, calendar, organizer settings, buttons/inputs/toasts
+src/lib/          API client, formatting, storage, share/copy helpers, quicktype.ts (typed-text parser)
+server/           Node server: logic.ts (port of server.py), db.ts (Postgres/PGlite), email.ts, app.ts (routes)
+tests/            api_test.py, e2e.py
+Dockerfile, eas.json, app.json
+```
