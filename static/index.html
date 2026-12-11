@@ -41,6 +41,12 @@
         <input id="organizer" placeholder="Alex" maxlength="60" required autocomplete="given-name" autocapitalize="words" aria-describedby="organizer-err">
         <p class="field-err" id="organizer-err" aria-live="polite"></p>
       </div>
+      <div class="field">
+        <label for="organizer_email">Your email <span class="opt-label">(optional)</span></label>
+        <input id="organizer_email" type="email" placeholder="alex@example.com" maxlength="254" autocomplete="email" inputmode="email" aria-describedby="organizer_email-err organizer_email-hint">
+        <p class="hint" id="organizer_email-hint">We'll email you (and anyone else who adds theirs) a calendar invite when the time is locked in.</p>
+        <p class="field-err" id="organizer_email-err" aria-live="polite"></p>
+      </div>
       <details class="more" id="notes-box">
         <summary>Add a note or location</summary>
         <textarea id="notes" maxlength="1000" placeholder="123 Main St — bring a board game!"></textarea>
@@ -271,6 +277,7 @@ setDuration(120);
 setRange('week');
 setHours(9, 22);
 try { $('organizer').value = localStorage.getItem('gs:lastName') || ''; } catch {}
+try { $('organizer_email').value = localStorage.getItem('gs:email') || ''; } catch {}
 
 // ---- inline field errors: show the message right under the field, not offscreen at the bottom
 function fieldError(id, msg) {
@@ -279,7 +286,7 @@ function fieldError(id, msg) {
   $(id).focus({ preventScroll: true });
   $(id).scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
-for (const id of ['title', 'organizer']) {
+for (const id of ['title', 'organizer', 'organizer_email']) {
   $(id).addEventListener('input', () => { $(`${id}-err`).textContent = ''; $(id).removeAttribute('aria-invalid'); });
 }
 
@@ -290,6 +297,7 @@ $('create').addEventListener('submit', async (e) => {
   const body = {
     title: $('title').value.trim(),
     organizer: $('organizer').value.trim(),
+    organizer_email: $('organizer_email').value.trim(),
     duration_min: duration,
     start_date: $('start_date').value,
     end_date: $('end_date').value,
@@ -301,6 +309,7 @@ $('create').addEventListener('submit', async (e) => {
   };
   if (!body.title) return fieldError('title', 'Give your event a name.');
   if (!body.organizer) return fieldError('organizer', 'Add your name so friends know who invited them.');
+  if (body.organizer_email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.organizer_email)) return fieldError('organizer_email', "That email doesn't look right (or leave it blank).");
   if (body.day_end <= body.day_start) return ($('err').textContent = '“Latest end” needs to be after “Earliest start”.');
   if (body.duration_min > (body.day_end - body.day_start) * 60) return ($('err').textContent = `The event (${durLabel(body.duration_min)}) doesn't fit between ${hourLabel(body.day_start)} and ${hourLabel(body.day_end)}.`);
 
@@ -316,6 +325,8 @@ $('create').addEventListener('submit', async (e) => {
       localStorage.setItem(`gs:admin:${data.id}`, data.admin_token);
       localStorage.setItem(`gs:name:${data.id}`, body.organizer);
       localStorage.setItem('gs:lastName', body.organizer);
+      if (body.organizer_email) localStorage.setItem('gs:email', body.organizer_email);
+      localStorage.setItem(`gs:email:${data.id}`, body.organizer_email);
     } catch {}
     location.href = `/e/${data.id}#admin=${encodeURIComponent(data.admin_token)}`;
   } catch (err) {

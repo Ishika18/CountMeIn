@@ -35,7 +35,10 @@ def free_port():
 
 
 def start_server(port, db_path):
-    env = {**os.environ, "PORT": str(port), "DB_PATH": db_path, "HOST": "127.0.0.1"}
+    env = {**os.environ, "PORT": str(port), "DB_PATH": db_path, "HOST": "127.0.0.1",
+           # Show the UI as on a server with email set up; nothing listens there, so nothing is sent.
+           "SMTP_HOST": "127.0.0.1", "SMTP_PORT": str(free_port()),
+           "OUTBOX_DIR": os.path.join(os.path.dirname(db_path), "outbox")}
     proc = subprocess.Popen([sys.executable, str(ROOT / "server.py")], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for _ in range(50):
@@ -62,7 +65,7 @@ def seed(base):
     today = datetime.now(tz).date()
     monday = today + timedelta(days=7 - today.weekday())
     ev = post(base, "/api/events", {
-        "title": "Board game night", "organizer": "Alex",
+        "title": "Board game night", "organizer": "Alex", "organizer_email": "alex@example.com",
         "notes": "Alex's place, 123 Main St. Bring snacks!",
         "duration_min": 120, "day_start": 17, "day_end": 23, "tz": TZ,
         "start_date": monday.isoformat(), "end_date": (monday + timedelta(days=4)).isoformat(),
@@ -86,8 +89,10 @@ def seed(base):
         "Jordan": [(0, 19, 22), (2, 19, 23), (4, 17, 21)],
         "Mei":    [(2, 19, 21.5), (3, 19, 22), (1, 18, 21)],
     }
+    emails = {"Priya": "priya@example.com", "Sam": "sam@example.com", "Mei": "mei@example.com"}
     for name, ranges in people.items():
-        post(base, f"/api/events/{ev['id']}/availability", {"name": name, "slots": slots(ranges)})
+        post(base, f"/api/events/{ev['id']}/availability",
+             {"name": name, "email": emails.get(name, ""), "slots": slots(ranges)})
     return ev
 
 
@@ -111,9 +116,12 @@ def main():
                 page.goto(base + "/")
                 page.fill("input[placeholder^='e.g.']", "Board game night")
                 page.fill("input[placeholder='Alex']", "Alex")
+                page.fill("#organizer_email", "alex@example.com")
                 page.get_by_role("button", name="2 h", exact=True).click()
                 page.get_by_role("button", name="Next week").click()
                 page.wait_for_timeout(300)
+                page.evaluate("window.scrollTo(0, 0)")
+                page.wait_for_timeout(200)
                 page.screenshot(path=OUT / "01-create.png")
 
                 # 2. A friend types their availability
@@ -121,6 +129,7 @@ def main():
                 page.wait_for_selector("#name")
                 page.fill("#name", "Taylor")
                 page.locator("#name").press("Tab")
+                page.fill("#email", "taylor@example.com")
                 page.wait_for_selector("#quick-text", state="visible")
                 page.fill("#quick-text", "Wednesday and Thursday evenings, Friday after 7pm")
                 page.wait_for_timeout(600)

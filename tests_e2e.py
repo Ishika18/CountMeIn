@@ -288,6 +288,29 @@ if kt.hour >= 17:
     s, b, _ = make(start_date=kt.date().isoformat(), end_date=kt.date().isoformat(), day_start=9, day_end=17, tz="Pacific/Kiritimati")
     check("event whose times have all passed is rejected", s == 400, b)
 
+# ---------------------------------------------------------------- email alerts
+s, b, _ = make(organizer_email="not-an-email"); check("bad organizer email -> 400", s == 400, b)
+s, c, _ = make(title="Mail test", organizer_email="org@example.com")
+eid, tok = c["id"], c["admin_token"]
+ev = get(eid)
+s, b, _ = req("POST", f"/api/events/{eid}/availability", {"name": "Bo", "email": "nope@", "slots": []})
+check("bad reply email -> 400", s == 400, b)
+req("POST", f"/api/events/{eid}/availability", {"name": "Bo", "email": "bo@example.com", "slots": span(ev, 0, "10:00", "12:00")})
+req("POST", f"/api/events/{eid}/availability", {"name": "Cy", "email": "ORG@example.com", "slots": span(ev, 0, "10:00", "12:00")})
+req("POST", f"/api/events/{eid}/availability", {"name": "Di", "slots": span(ev, 0, "10:00", "12:00")})
+pub, adm = get(eid), get(eid, tok)
+check("emails never appear in the public event data", "example.com" not in json.dumps(pub) and pub["email_alerts"] is None)
+check("organizer sees how many will get the alert (deduped)", adm["email_alerts"] and adm["email_alerts"]["count"] == 2, adm["email_alerts"])
+st = slot(ev, 0, "10:00")
+s, b, _ = req("POST", f"/api/events/{eid}/finalize", {"start": st}, token=tok)
+check("lock-in emails everyone who left an address", s == 200 and b.get("emailed") == 2, b)
+req("POST", f"/api/events/{eid}/finalize", {"start": None}, token=tok)
+s, b, _ = req("POST", f"/api/events/{eid}/finalize", {"start": st}, token=tok)
+check("re-locking the same time doesn't email again", s == 200 and b.get("emailed") == 0, b)
+req("POST", f"/api/events/{eid}/finalize", {"start": None}, token=tok)
+s, b, _ = req("POST", f"/api/events/{eid}/finalize", {"start": slot(ev, 0, "11:00")}, token=tok)
+check("locking a new time emails again", s == 200 and b.get("emailed") == 2, b)
+
 print(f"\n{sum(r[1] for r in results)}/{len(results)} passed")
 for n, ok, info in results:
     if not ok:

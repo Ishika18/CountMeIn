@@ -675,6 +675,16 @@ function renderFinal() {
   $('cal-ics').href = `/api/events/${ev.id}/invite.ics`;
   $('unlock').hidden = !ev.is_admin;
   $('share-final').hidden = !ev.is_admin;
+  // Organizer: say who got the email alert, so they know who still needs a nudge.
+  const a = ev.email_alerts;
+  $('email-note').hidden = !a;
+  if (a) {
+    const others = ev.responses.length > a.count;
+    const who = `${a.count} ${a.count === 1 ? 'person' : 'people'}`;
+    $('email-note').textContent = !a.count ? '📧 Nobody left an email, so send the time to the group yourself.'
+      : !a.sending ? `📧 ${who} left an email, but email isn't set up on this server, so the invites were saved to its outbox folder.`
+      : `📧 ${who} got an email with a calendar invite.${others ? ' Tell the rest yourself.' : ''}`;
+  }
 }
 
 // Clipboard API first; older/embedded browsers that block it still allow execCommand('copy').
@@ -884,6 +894,13 @@ async function save() {
     toast('Add your name first so people know who you are');
     return;
   }
+  const email = $('email').value.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    $('email').focus();
+    $('email').setAttribute('aria-invalid', 'true');
+    toast("That email doesn't look right (or leave it blank)");
+    return;
+  }
   if (!mine.size && !findResponse(name) && !pollNo.size
       && !confirm("You haven't marked any times yet.\n\nSave anyway as \"not free at any of these times\"?")) {
     ($('quick-text').offsetParent ? $('quick-text') : $('name')).focus();
@@ -901,15 +918,17 @@ async function save() {
   $('save').disabled = $('savebar-save').disabled = true;
   try {
     await api(`/api/events/${ev.id}/availability`, {
-      method: 'POST', body: JSON.stringify({ name, slots: [...mine] }),
+      method: 'POST', body: JSON.stringify({ name, email, slots: [...mine] }),
     });
     store.set(`gs:name:${ev.id}`, name);
     store.set('gs:lastName', name);
+    store.set(`gs:email:${ev.id}`, email);
+    if (email) store.set('gs:email', email);
     dirty = false;
     savedOnce = true;
     showSavebar(false);
     $('save-status').className = 'status status-line ok';
-    $('save-status').textContent = `✓ Saved as ${name}. Come back to this link anytime to make changes.`;
+    $('save-status').textContent = `✓ Saved as ${name}.${email ? ` We'll email ${email} when the time is locked in.` : ''} Come back to this link anytime to make changes.`;
     await refresh({ quiet: true });
     const onlyMe = ev.responses.length === 1 && findResponse(name);
     if (ev.is_admin && onlyMe && !ev.final) {
@@ -943,9 +962,13 @@ async function removeResponse(name) {
 
 async function lockIn(start) {
   try {
-    await api(`/api/events/${ev.id}/finalize`, { method: 'POST', body: JSON.stringify({ start }) });
+    const res = await api(`/api/events/${ev.id}/finalize`, { method: 'POST', body: JSON.stringify({ start }) });
     await refresh();
-    toast(start ? '🎉 Locked in! Everyone with the link will see it.' : 'Unlocked — pick another time');
+    const n = res.emailed || 0;
+    const mailed = !n ? '' : ev.email_alerts && !ev.email_alerts.sending
+      ? ` ${n} email${n === 1 ? '' : 's'} saved to the server's outbox (email isn't set up).`
+      : ` Calendar invite emailed to ${n} ${n === 1 ? 'person' : 'people'}.`;
+    toast(start ? `🎉 Locked in!${mailed || ' Everyone with the link will see it.'}` : 'Unlocked — pick another time');
     if (start) $('final').scrollIntoView({ behavior: 'smooth', block: 'center' });
   } catch (err) {
     toast(err.message);
@@ -1012,6 +1035,7 @@ async function init() {
 
   const saved = store.get(`gs:name:${eventId}`) || store.get('gs:lastName') || '';
   $('name').value = saved;
+  $('email').value = store.get(`gs:email:${eventId}`) ?? store.get('gs:email') ?? '';
   if (saved) loadMine(saved);
   if (showAll === null) {
     // Quick yes/no view for people who haven't replied yet; the grid for everyone else.
@@ -1027,6 +1051,8 @@ async function init() {
   $('name').addEventListener('change', () => { if (!dirty) loadMine($('name').value); });
   $('name').addEventListener('input', renderSteps);
   $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  $('email').addEventListener('keydown', (e) => { if (e.key === 'Enter') save(); });
+  $('email').addEventListener('input', () => $('email').removeAttribute('aria-invalid'));
   $('save').addEventListener('click', save);
   $('savebar-save').addEventListener('click', save);
   // "Clear all" turns into "Undo" for a few seconds, so a mis-tap doesn't wipe everything.

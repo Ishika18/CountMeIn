@@ -91,6 +91,7 @@
         <button class="btn" id="share-final" hidden>📣 Tell the group</button>
         <button class="btn link" id="unlock" hidden>Change time</button>
       </div>
+      <p class="email-note" id="email-note" hidden></p>
     </section>
 
     <div class="cols">
@@ -106,8 +107,12 @@
         <div class="closed-note" id="closed-note" hidden></div>
         <div id="edit-area">
           <ol class="steps">
-            <li id="step-name"><span class="num">1</span><div style="flex:1"><div class="name-row">
+            <li id="step-name" class="top"><span class="num">1</span><div style="flex:1"><div class="name-row">
               <input id="name" placeholder="Your name" maxlength="60" autocomplete="given-name" autocapitalize="words" aria-label="Your name">
+            </div>
+            <div class="email-row">
+              <input id="email" type="email" placeholder="Email (optional)" maxlength="254" autocomplete="email" inputmode="email" aria-label="Your email (optional)" aria-describedby="email-hint">
+              <p class="hint" id="email-hint">Get an email with a calendar invite when the time is locked in. It's private: nobody else sees it.</p>
             </div></div></li>
             <li id="step-drag" class="top"><span class="num">2</span><div class="step-body">
               <div class="quick-entry" id="quick-entry">

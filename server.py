@@ -8,13 +8,19 @@ import json
 import os
 import re
 import secrets
+import smtplib
 import sqlite3
+import ssl
+import threading
 import traceback
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import formataddr, make_msgid
+from html import escape as html_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parent
@@ -22,6 +28,16 @@ STATIC = ROOT / "static"
 DB_PATH = os.environ.get("DB_PATH", str(ROOT / "data.db"))
 HOST = os.environ.get("HOST", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8765"))
+
+# Email (optional). Without SMTP_HOST, emails are written to OUTBOX_DIR as .eml files instead of sent.
+SMTP_HOST = os.environ.get("SMTP_HOST", "")
+SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
+SMTP_USER = os.environ.get("SMTP_USER", "")
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_FROM = os.environ.get("SMTP_FROM", "") or SMTP_USER or "groupscheduler@localhost"
+OUTBOX_DIR = Path(os.environ.get("OUTBOX_DIR", str(ROOT / "outbox")))
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")   # link base used in emails; defaults to the request's
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 SLOT_MIN = 30                 # grid granularity
 SLOT_SEC = SLOT_MIN * 60
@@ -89,6 +105,13 @@ def init_db():
         cols = {r["name"] for r in c.execute("PRAGMA table_info(events)")}
         if "respond_by" not in cols:  # upgrade databases created before deadlines existed
             c.execute("ALTER TABLE events ADD COLUMN respond_by INTEGER")
+        if "organizer_email" not in cols:  # upgrade databases created before email alerts existed
+            c.execute("ALTER TABLE events ADD COLUMN organizer_email TEXT NOT NULL DEFAULT ''")
+        if "notified_start" not in cols:   # the time everyone was last emailed about
+            c.execute("ALTER TABLE events ADD COLUMN notified_start INTEGER")
+        rcols = {r["name"] for r in c.execute("PRAGMA table_info(responses)")}
+        if "email" not in rcols:
+            c.execute("ALTER TABLE responses ADD COLUMN email TEXT NOT NULL DEFAULT ''")
 
 
 def now_ts():
@@ -240,6 +263,13 @@ def _str(body, key, max_len, required=True):
     return val
 
 
+def _email(body, key):
+    val = _str(body, key, 254, required=False)
+    if val and not EMAIL_RE.match(val):
+        raise ApiError(400, "That email address doesn't look right.")
+    return val
+
+
 def _int(body, key):
     try:
         return int(body.get(key))
@@ -250,6 +280,7 @@ def _int(body, key):
 def create_event(body):
     title = _str(body, "title", 120)
     organizer = _str(body, "organizer", 60)
+    organizer_email = _email(body, "organizer_email")
     notes = _str(body, "notes", 1000, required=False)
     duration = _int(body, "duration_min")
     day_start = _int(body, "day_start")
@@ -287,10 +318,10 @@ def create_event(body):
     admin_token = secrets.token_urlsafe(18)
     with db() as c:
         c.execute(
-            """INSERT INTO events (id, admin_token, title, organizer, notes, duration_min,
+            """INSERT INTO events (id, admin_token, title, organizer, organizer_email, notes, duration_min,
                start_date, end_date, day_start, day_end, tz, respond_by, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (event_id, admin_token, title, organizer, notes, duration,
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (event_id, admin_token, title, organizer, organizer_email, notes, duration,
              start_date.isoformat(), end_date.isoformat(), day_start, day_end, tz, respond_by, now_iso()),
         )
     return {"id": event_id, "admin_token": admin_token}
@@ -307,6 +338,7 @@ def event_payload(event_id, admin_token):
     final = None
     if ev["final_start"] is not None:
         final = {"start": ev["final_start"], "end": ev["final_start"] + ev["duration_min"] * 60}
+    admin = is_admin(ev, admin_token)
     return {
         "id": ev["id"],
         "title": ev["title"],
@@ -322,7 +354,9 @@ def event_payload(event_id, admin_token):
         "respond_by": ev["respond_by"],
         "closed_reason": responses_closed_reason(ev),
         "now": now_ts(),
-        "is_admin": is_admin(ev, admin_token),
+        "is_admin": admin,
+        # Emails stay private: only the organizer sees how many people will get the email alert.
+        "email_alerts": {"count": len(recipients(ev)), "sending": bool(SMTP_HOST)} if admin else None,
     }
 
 
@@ -332,6 +366,7 @@ def save_availability(event_id, body):
     if closed:
         raise ApiError(409, closed)
     name = _str(body, "name", 60)
+    email = _email(body, "email")
     raw = body.get("slots")
     if not isinstance(raw, list):
         raise ApiError(400, "'slots' must be a list.")
@@ -339,16 +374,17 @@ def save_availability(event_id, body):
     slots = sorted({int(s) for s in raw if isinstance(s, (int, float)) and int(s) in valid})
     with db() as c:
         c.execute(
-            """INSERT INTO responses (event_id, name_key, name, slots, updated_at)
-               VALUES (?,?,?,?,?)
+            """INSERT INTO responses (event_id, name_key, name, slots, email, updated_at)
+               VALUES (?,?,?,?,?,?)
                ON CONFLICT(event_id, name_key)
-               DO UPDATE SET name = excluded.name, slots = excluded.slots, updated_at = excluded.updated_at""",
-            (event_id, name.casefold(), name, json.dumps(slots), now_iso()),
+               DO UPDATE SET name = excluded.name, slots = excluded.slots, email = excluded.email,
+                             updated_at = excluded.updated_at""",
+            (event_id, name.casefold(), name, json.dumps(slots), email, now_iso()),
         )
     return {"ok": True, "saved": len(slots)}
 
 
-def finalize(event_id, body, admin_token):
+def finalize(event_id, body, admin_token, base_url):
     ev = get_event(event_id)
     if not is_admin(ev, admin_token):
         raise ApiError(403, "Only the organizer can lock in the time.")
@@ -356,9 +392,14 @@ def finalize(event_id, body, admin_token):
     if start is not None:
         start = parse_ts(start)
         check_block(ev, start)
+    # Email everyone once per new time (re-locking the same time after an unlock doesn't re-send).
+    notify = start is not None and start != ev["notified_start"]
     with db() as c:
         c.execute("UPDATE events SET final_start = ? WHERE id = ?", (start, event_id))
-    return {"ok": True}
+        if notify:
+            c.execute("UPDATE events SET notified_start = ? WHERE id = ?", (start, event_id))
+    emailed = len(send_locked_in_emails({**ev, "final_start": start}, base_url)) if notify else 0
+    return {"ok": True, "emailed": emailed}
 
 
 def set_deadline(event_id, body, admin_token):
@@ -412,6 +453,11 @@ def build_ics(event_id, start_param, base_url):
         start = ev["final_start"]
     else:
         raise ApiError(404, "No time has been locked in yet.")
+    filename = re.sub(r"[^\w-]+", "-", ev["title"]).strip("-")[:40] or "event"
+    return ics_bytes(ev, start, base_url), filename
+
+
+def ics_bytes(ev, start, base_url):
     end = start + ev["duration_min"] * 60
     fmt = lambda s: datetime.fromtimestamp(s, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     link = f"{base_url}/e/{ev['id']}"
@@ -423,8 +469,10 @@ def build_ics(event_id, start_param, base_url):
         "CALSCALE:GREGORIAN",
         "METHOD:PUBLISH",
         "BEGIN:VEVENT",
-        f"UID:{ev['id']}-{start}@groupscheduler",
-        f"DTSTAMP:{fmt(int(datetime.now(timezone.utc).timestamp()))}",
+        # The locked-in time keeps one UID, so a "new time" invite replaces the old calendar entry.
+        f"UID:{ev['id']}{'-final' if start == ev['final_start'] else f'-{start}'}@groupscheduler",
+        f"SEQUENCE:{now_ts() // 60}",
+        f"DTSTAMP:{fmt(now_ts())}",
         f"DTSTART:{fmt(start)}",
         f"DTEND:{fmt(end)}",
         f"SUMMARY:{ics_escape(ev['title'])}",
@@ -433,8 +481,137 @@ def build_ics(event_id, start_param, base_url):
         "END:VEVENT",
         "END:VCALENDAR",
     ]
-    filename = re.sub(r"[^\w-]+", "-", ev["title"]).strip("-")[:40] or "event"
-    return ("\r\n".join(lines) + "\r\n").encode(), filename
+    return ("\r\n".join(lines) + "\r\n").encode()
+
+
+# ---------------------------------------------------------------- email alerts
+
+def recipients(ev):
+    """Everyone who left an email for this event: organizer + people who replied (deduped)."""
+    with db() as c:
+        rows = c.execute(
+            "SELECT name, email FROM responses WHERE event_id = ? AND email != '' ORDER BY updated_at",
+            (ev["id"],),
+        ).fetchall()
+    out, seen = [], set()
+    for name, email in [(ev["organizer"], ev["organizer_email"])] + [(r["name"], r["email"]) for r in rows]:
+        if email and email.casefold() not in seen:
+            seen.add(email.casefold())
+            out.append((name, email))
+    return out
+
+
+def fmt_when(ev, start):
+    """'Friday, Dec 12 · 6:00 – 8:00 PM (EST)' in the event's time zone."""
+    tz = ZoneInfo(ev["tz"])
+    a = datetime.fromtimestamp(start, tz)
+    b = datetime.fromtimestamp(start + ev["duration_min"] * 60, tz)
+    t = lambda d: d.strftime("%I:%M %p").lstrip("0")
+    day = f"{a:%A}, {a:%b} {a.day}"
+    if a.date() != b.date():
+        return f"{day}, {t(a)} – {b:%a} {b:%b} {b.day}, {t(b)} ({a:%Z})"
+    if a.strftime("%p") == b.strftime("%p"):
+        return f"{day} · {a.strftime('%I:%M').lstrip('0')} – {t(b)} ({a:%Z})"
+    return f"{day} · {t(a)} – {t(b)} ({a:%Z})"
+
+
+def google_cal_link(ev, start, link):
+    fmt = lambda s: datetime.fromtimestamp(s, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    details = (ev["notes"] + "\n\n" if ev["notes"] else "") + link
+    return "https://calendar.google.com/calendar/render?" + urlencode({
+        "action": "TEMPLATE", "text": ev["title"], "details": details,
+        "dates": f"{fmt(start)}/{fmt(start + ev['duration_min'] * 60)}",
+    }, quote_via=quote)
+
+
+def locked_in_message(ev, start, base_url, name, email, changed):
+    link = f"{base_url}/e/{ev['id']}"
+    when = fmt_when(ev, start)
+    gcal = google_cal_link(ev, start, link)
+    msg = EmailMessage()
+    msg["Subject"] = f"{'New time' if changed else 'Time locked in'}: {ev['title']} — {when}"
+    msg["From"] = formataddr(("GroupScheduler", SMTP_FROM))
+    msg["To"] = formataddr((name, email))
+    msg["Message-ID"] = make_msgid(domain="groupscheduler")
+    lead = (f"{ev['organizer']} changed the time for {ev['title']}." if changed
+            else f"{ev['organizer']} locked in the time for {ev['title']}.")
+    notes = f"\n{ev['notes']}\n" if ev["notes"] else ""
+    old_note = ("Already added the old time? The attached invite updates it; "
+                "if you used the Google Calendar link before, delete the old entry.") if changed else ""
+    msg.set_content(
+        f"Hi {name},\n\n{lead}\n\n  {when}\n{notes}\n" + (f"{old_note}\n\n" if changed else "") +
+        f"Add it to your calendar:\n"
+        f"  Google Calendar: {gcal}\n"
+        f"  Apple / Outlook: open the attached invite.ics\n\n"
+        f"Event page: {link}\n\n"
+        f"You're getting this because you left your email on this GroupScheduler event.\n"
+    )
+    e = html_escape
+    notes_html = f'<p style="margin:0 0 16px;color:#555;white-space:pre-line">{e(ev["notes"])}</p>' if ev["notes"] else ""
+    old_html = f'<p style="margin:0 0 16px;font-size:14px;color:#555">{e(old_note)}</p>' if changed else ""
+    msg.add_alternative(f"""\
+<!doctype html><html><body style="margin:0;padding:24px;background:#f5f4fb;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1d1b2e">
+<div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:28px">
+  <div style="font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#6b5cff">{'🔁 New time' if changed else '🎉 It’s happening'}</div>
+  <h1 style="margin:6px 0 4px;font-size:22px">{e(ev['title'])}</h1>
+  <p style="margin:0 0 16px;color:#555">Hi {e(name)}, {e(lead)}</p>
+  <div style="font-size:18px;font-weight:700;margin:0 0 16px;padding:14px 16px;background:#eefbf3;border-radius:12px">{e(when)}</div>
+  {notes_html}
+  <p style="margin:0 0 20px">
+    <a href="{e(gcal)}" style="display:inline-block;background:#6b5cff;color:#fff;text-decoration:none;font-weight:700;padding:11px 18px;border-radius:10px">Add to Google Calendar</a>
+    <span style="display:inline-block;margin-left:8px;color:#555;font-size:14px">Apple / Outlook: open the attached invite</span>
+  </p>
+  {old_html}
+  <p style="margin:0;font-size:14px"><a href="{e(link)}" style="color:#6b5cff">Open the event page</a></p>
+  <p style="margin:20px 0 0;font-size:12px;color:#888">You’re getting this because you left your email on this GroupScheduler event.</p>
+</div></body></html>""", subtype="html")
+    msg.add_attachment(ics_bytes(ev, start, base_url), maintype="text", subtype="calendar",
+                       filename="invite.ics", params={"method": "PUBLISH"})
+    return msg
+
+
+def deliver(messages):
+    """Send via SMTP if configured, else save to OUTBOX_DIR. Runs in a background thread."""
+    try:
+        if not SMTP_HOST:
+            OUTBOX_DIR.mkdir(parents=True, exist_ok=True)
+            for msg in messages:
+                safe = re.sub(r"[^\w.@-]+", "_", str(msg["To"]))[:80]
+                (OUTBOX_DIR / f"{now_ts()}-{secrets.token_hex(3)}-{safe}.eml").write_bytes(bytes(msg))
+                print(f"[email] saved to outbox (SMTP not set up): {msg['To']} — {msg['Subject']}")
+            return
+        ctx = ssl.create_default_context()
+        if SMTP_PORT == 465:
+            smtp = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx, timeout=20)
+        else:
+            smtp = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20)
+            smtp.ehlo()
+            if smtp.has_extn("starttls"):
+                smtp.starttls(context=ctx)
+                smtp.ehlo()
+        with smtp:
+            if SMTP_USER:
+                smtp.login(SMTP_USER, SMTP_PASSWORD)
+            for msg in messages:
+                try:
+                    smtp.send_message(msg)
+                    print(f"[email] sent: {msg['To']} — {msg['Subject']}")
+                except smtplib.SMTPException as err:
+                    print(f"[email] failed for {msg['To']}: {err}")
+    except Exception:
+        print("[email] couldn't send:")
+        traceback.print_exc()
+
+
+def send_locked_in_emails(ev, base_url):
+    """Email everyone who left an address that the time is locked in (with a calendar invite).
+    Returns the recipients; sending happens in the background so the organizer isn't kept waiting."""
+    to = recipients(ev)
+    if to:
+        changed = ev["notified_start"] is not None
+        msgs = [locked_in_message(ev, ev["final_start"], base_url, n, e, changed) for n, e in to]
+        threading.Thread(target=deliver, args=(msgs,), daemon=True).start()
+    return to
 
 
 # ---------------------------------------------------------------- HTTP
@@ -480,7 +657,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send_json(save_availability(m[1], self._read_json()))
                 m = re.fullmatch(rf"/api/events/{ID}/finalize", path)
                 if m:
-                    return self._send_json(finalize(m[1], self._read_json(), admin_token))
+                    return self._send_json(finalize(m[1], self._read_json(), admin_token, PUBLIC_URL or self._base_url()))
                 m = re.fullmatch(rf"/api/events/{ID}/deadline", path)
                 if m:
                     return self._send_json(set_deadline(m[1], self._read_json(), admin_token))
@@ -541,6 +718,10 @@ def main():
     init_db()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"GroupScheduler running → http://localhost:{PORT}  (Ctrl+C to stop)")
+    if SMTP_HOST:
+        print(f"Email alerts: sending via {SMTP_HOST}:{SMTP_PORT} as {SMTP_FROM}")
+    else:
+        print(f"Email alerts: SMTP_HOST not set, so emails are saved to {OUTBOX_DIR}/ instead of sent")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

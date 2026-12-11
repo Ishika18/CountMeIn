@@ -454,3 +454,11 @@ table.grid.locked { pointer-events: none; opacity: .55; }
   table.grid thead th .dnum { font-size: 15px; }
   table.grid tbody th { font-size: 10px; padding-right: 4px; }
 }
+
+/* ---------- optional email for the "time locked in" alert */
+.email-row { margin-top: 8px; display: grid; gap: 4px; }
+.email-row input { font-size: 14px; padding: 9px 12px; }
+.email-row .hint { font-size: 12.5px; }
+.field .hint { margin-top: 6px; font-size: 12.5px; }
+.final .email-note { margin-top: 10px; font-size: 13px; color: var(--muted); }
+#step-name .num { margin-top: 10px; }

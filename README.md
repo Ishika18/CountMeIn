@@ -19,6 +19,10 @@ Find a time that works for a group of friends.
 5. The organizer clicks **Lock in** (the current best option is also shown at the top of the page).
    Everyone who opens the link sees the final time with **Add to Google Calendar / Outlook /
    Apple (.ics)** buttons, and **Tell the group** copies a ready-to-paste message.
+6. **Email alerts (optional):** the organizer and anyone replying can leave an email. When the time
+   is locked in (or changed), each of them gets an email with the time, an Add to Google Calendar
+   button and an `invite.ics` attachment. Emails are private: they're never shown on the page, and
+   the organizer only sees how many people will be emailed.
 
 The organizer can also rename the event or change its note, remove a duplicate reply, and set,
 extend or close the reply deadline from **Organizer settings**. Friends in another time zone see
@@ -55,6 +59,27 @@ python3 server.py
 
 Open http://localhost:8765. Data is stored in `data.db` (SQLite) next to the script.
 Settings: `PORT=9000 python3 server.py`, `DB_PATH=/path/to/file.db`.
+
+## Sending email alerts
+
+Out of the box, emails are **saved to `outbox/` as `.eml` files** (open one in Mail to preview it)
+instead of sent. To really send them, point the app at any SMTP server, e.g. Gmail with an
+[app password](https://support.google.com/accounts/answer/185833), Resend, SendGrid, Mailgun or Postmark:
+
+```bash
+SMTP_HOST=smtp.gmail.com SMTP_PORT=587 \
+SMTP_USER=you@gmail.com SMTP_PASSWORD='your-app-password' \
+PUBLIC_URL=https://your-public-address python3 server.py
+```
+
+| Setting | Meaning |
+|---|---|
+| `SMTP_HOST` | SMTP server; leave unset to write to `outbox/` instead |
+| `SMTP_PORT` | `587` (STARTTLS, default) or `465` (SSL) |
+| `SMTP_USER`, `SMTP_PASSWORD` | login, if the server needs one |
+| `SMTP_FROM` | sender address (defaults to `SMTP_USER`) |
+| `PUBLIC_URL` | address used for links in emails (defaults to the one the organizer opened the page with) |
+| `OUTBOX_DIR` | where unsent emails go (default `outbox/`) |
 
 ## Letting friends open the link
 
@@ -99,10 +124,10 @@ Settings: `PORT=9000 python3 server.py`, `DB_PATH=/path/to/file.db`.
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /api/events` | create an event (optional `respond_by`) → `{id, admin_token}` |
+| `POST /api/events` | create an event (optional `respond_by`, `organizer_email`) → `{id, admin_token}` |
 | `GET /api/events/<id>` | event, grid, responses, ranked suggestions, final time |
-| `POST /api/events/<id>/availability` | `{name, slots:[unix seconds]}`: add or update a person |
-| `POST /api/events/<id>/finalize` | `{start}` with `X-Admin-Token` header (`start: null` unlocks) |
+| `POST /api/events/<id>/availability` | `{name, email?, slots:[unix seconds]}`: add or update a person |
+| `POST /api/events/<id>/finalize` | `{start}` with `X-Admin-Token` header (`start: null` unlocks); emails everyone who left an address → `{emailed}` |
 | `POST /api/events/<id>/deadline` | `{respond_by: unix seconds \| "now" \| null}` with `X-Admin-Token` |
 | `POST /api/events/<id>/details` | `{title, notes}` with `X-Admin-Token`: rename the event / change the note |
 | `POST /api/events/<id>/remove` | `{name}` with `X-Admin-Token`: remove someone's reply |
