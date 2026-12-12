@@ -50,8 +50,9 @@ export function fmtHours(a: number, b: number, tz: string) {
   // Share the AM/PM marker when both ends have the same one (English-style 12-hour clocks).
   const mer = /\s?([AaPp]\.?\s?[Mm]\.?)$/;
   const ma = A.match(mer), mb = B.match(mer);
-  if (ma && mb && ma[1].toUpperCase() === mb[1].toUpperCase()) return `${A.replace(mer, '')} – ${B}`;
-  return `${A} – ${B}`;
+  const out = ma && mb && ma[1].toUpperCase() === mb[1].toUpperCase() ? `${A.replace(mer, '')} – ${B}` : `${A} – ${B}`;
+  // Keep a time range on one line: "7 – 9 PM", never "7 – 9 / PM".
+  return out.replace(/[ \u2009\u202f]/g, '\u00a0');
 }
 
 export const fmtDayLong = (s: number, tz: string) => fmtPart(s, tz, { weekday: 'long', month: 'long', day: 'numeric' });

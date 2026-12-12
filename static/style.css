@@ -462,3 +462,20 @@ table.grid.locked { pointer-events: none; opacity: .55; }
 .field .hint { margin-top: 6px; font-size: 12.5px; }
 .final .email-note { margin-top: 10px; font-size: 13px; color: var(--muted); }
 #step-name .num { margin-top: 10px; }
+
+/* ---------- layout polish */
+/* The final time: the date, then the hours on their own line. */
+.final .when .hours { color: var(--good); font-size: .8em; font-weight: 700; letter-spacing: -.01em; }
+@media (max-width: 520px) { .cal-buttons .btn { flex: 1 1 auto; justify-content: center; } }
+/* Your grid sits between "type it" and Save, at the card's full width. */
+#edit-area > #my-grid-wrap { margin-bottom: 16px; }
+/* Save is the card's main action. */
+@media (max-width: 520px) { .save-wrap { flex: 1; } .save-wrap .btn { width: 100%; } }
+/* Wide screens: keep the heatmap in view beside a long form. */
+@media (min-width: 901px) { .cols:not(.locked) .group-card { position: sticky; top: 16px; } }
+.group-empty {
+  display: grid; justify-items: center; gap: 4px; text-align: center;
+  padding: 28px 16px; border: 1.5px dashed var(--line-strong); border-radius: var(--radius-sm);
+}
+.group-empty .icon { font-size: 34px; margin-bottom: 4px; }
+.group-empty .btn { margin-top: 10px; }

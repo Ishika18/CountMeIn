@@ -15,7 +15,7 @@ import { OrganizerSettings } from '@/components/OrganizerSettings';
 import { api, eventLink, icsUrl, type EventData, type Suggestion } from '@/lib/api';
 import { calendarLinks } from '@/lib/calendar';
 import {
-  city, durationLabel, EMAIL_RE, fmtDayShort, fmtHours, fmtPart, fmtRange, fmtTime, hoursLabel, nowSec, relTime,
+  city, durationLabel, EMAIL_RE, fmtDayLong, fmtDayShort, fmtHours, fmtPart, fmtRange, fmtTime, hoursLabel, nowSec, relTime,
   todayIn, viewerTz, yourTime,
 } from '@/lib/format';
 import { confirmAsync, copyText, isWeb, openUrl, shareOrCopy } from '@/lib/platform';
@@ -144,7 +144,8 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
   }, [findResponse]);
 
   useEffect(() => {
-    const saved = store.get(`gs:name:${ev.id}`) || store.get('gs:lastName') || '';
+    // The organizer already told us their name when creating the event.
+    const saved = store.get(`gs:name:${ev.id}`) || (ev.is_admin ? ev.organizer : '') || store.get('gs:lastName') || '';
     setName(saved);
     setEmail(store.get(`gs:email:${ev.id}`) ?? store.get('gs:email') ?? '');
     const r = saved ? findResponse(saved) : undefined;
@@ -324,7 +325,8 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
       return;
     }
     const myName = store.get(`gs:name:${ev.id}`);
-    const isMe = !!myName && myName.trim().toLocaleLowerCase() === n.toLocaleLowerCase();
+    const same = (x: string | null | undefined) => !!x && x.trim().toLocaleLowerCase() === n.toLocaleLowerCase();
+    const isMe = same(myName) || (ev.is_admin && same(ev.organizer));
     if (existing && !isMe && !(await confirmAsync(`${existing.name} has already replied`,
       `Saving will replace their times. Is this you? If not, cancel and add your last initial (e.g. "${existing.name} K.").`, "Yes, it's me"))) {
       nameRef.current?.focus();
@@ -487,12 +489,16 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
     const links = calendarLinks(ev, f.start, f.end);
     const yt = yourTime(f.start, f.end, tz);
     const a = ev.email_alerts;
+    const calGrow = width < 560 ? { flexGrow: 1 } : undefined; // phones: fill the row instead of a ragged wrap
     return (
       <Card testID="final" style={{ borderColor: t.good, borderWidth: 2, backgroundColor: mix(t.card, t.goodSoft, 0.6) }}>
         <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
           <View style={{ flex: 1 }}>
             <Kicker color={t.good}>It's happening</Kicker>
-            <T w="extrabold" size={24} style={{ letterSpacing: -0.4, lineHeight: 30 }} testID="final-when">{fmtRange(f.start, f.end, tz, true)}</T>
+            <View testID="final-when" accessibilityLabel={fmtRange(f.start, f.end, tz, true)}>
+              <T w="extrabold" size={24} style={{ letterSpacing: -0.4, lineHeight: 30 }}>{fmtDayLong(f.start, tz)}</T>
+              <T w="bold" size={20} style={{ lineHeight: 26 }} color={t.good}>{fmtHours(f.start, f.end, tz)}</T>
+            </View>
             {yt ? <T w="semibold" size={14} color={t.accent}>{yt}</T> : null}
           </View>
           {width > 600 ? <T size={40}>🎉</T> : null}
@@ -503,9 +509,9 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
           </T>
         ) : null}
         <Row wrap style={{ marginTop: 14 }}>
-          <Button variant="good" title="Add to Google Calendar" href={links.google} onPress={() => openUrl(links.google)} />
-          <Button title="Outlook" href={links.outlook} onPress={() => openUrl(links.outlook)} />
-          {Platform.OS !== 'android' ? <Button title={isWeb ? 'Apple / .ics' : 'Apple Calendar'} href={icsUrl(ev.id)} download onPress={() => openUrl(icsUrl(ev.id))} /> : null}
+          <Button variant="good" title="Add to Google Calendar" href={links.google} onPress={() => openUrl(links.google)} style={calGrow} />
+          <Button title="Outlook" href={links.outlook} onPress={() => openUrl(links.outlook)} style={calGrow} />
+          {Platform.OS !== 'android' ? <Button title={isWeb ? 'Apple / .ics' : 'Apple Calendar'} href={icsUrl(ev.id)} download onPress={() => openUrl(icsUrl(ev.id))} style={calGrow} /> : null}
           {ev.is_admin ? <Button title="📣 Tell the group" onPress={tellGroup} testID="tell-group" /> : null}
           {ev.is_admin ? <Button variant="link" title="Change time" onPress={() => lockIn(null)} testID="unlock" /> : null}
         </Row>
@@ -517,6 +523,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
               : `📧 ${a.count} ${a.count === 1 ? 'person' : 'people'} got an email with a calendar invite.${ev.responses.length > a.count ? ' Tell the rest yourself.' : ''}`}
           </Hint>
         ) : null}
+        {closed ? <Hint style={{ marginTop: 10 }} testID="closed-note">🔒 Replies are closed now that the time is locked in.</Hint> : null}
       </Card>
     );
   })() : null;
@@ -648,11 +655,25 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
               ) : null}
             </View>
           </View>
-          {/* Step 3: save */}
+          {gridShown ? (
+            <View style={{ marginBottom: 16 }} onLayout={(e) => (ys.current.mygridLocal = e.nativeEvent.layout.y)}>
+              <TimeGrid
+                testID="my-grid" kind="edit" grid={ev.grid} slotMin={ev.slot_min} mine={mine} locked={!!closed}
+                ghostOn={ghostOn} ghostOff={ghostOff}
+                onChange={onGridChange} onDayToggle={onDayToggle} onDragActive={setDragging}
+              />
+              <Row wrap gap={14} style={{ marginTop: 10 }}>
+                <Legend color={t.goodCell} label="Free" />
+                <Legend color={t.cell} label="Not free" />
+                <Legend color={t.cellPast} label="Past" />
+              </Row>
+            </View>
+          ) : null}
+          {/* Step 3: save, after the grid it saves */}
           <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
             <Num n={3} done={stepSaveDone} />
-            <View ref={saveBtn} collapsable={false}>
-              <Button small variant="primary" title="Save my times" testID="save" loading={saving} onPress={save} />
+            <View ref={saveBtn} collapsable={false} style={width < 560 ? { flex: 1 } : undefined}>
+              <Button variant="primary" title="Save my times" testID="save" loading={saving} onPress={save} />
             </View>
           </View>
           <T size={13} w={dirty ? 'semibold' : 'regular'} color={dirty ? t.danger : status.tone === 'ok' ? t.good : t.muted} style={{ marginTop: 10 }} testID="save-status">
@@ -660,20 +681,6 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
           </T>
         </View>
       )}
-      {gridShown ? (
-        <View style={{ marginTop: 16 }} onLayout={(e) => (ys.current.mygridLocal = e.nativeEvent.layout.y)}>
-          <TimeGrid
-            testID="my-grid" kind="edit" grid={ev.grid} slotMin={ev.slot_min} mine={mine} locked={!!closed}
-            ghostOn={ghostOn} ghostOff={ghostOff}
-            onChange={onGridChange} onDayToggle={onDayToggle} onDragActive={setDragging}
-          />
-          <Row wrap gap={14} style={{ marginTop: 10 }}>
-            <Legend color={t.goodCell} label="Free" />
-            <Legend color={t.cell} label="Not free" />
-            <Legend color={t.cellPast} label="Past" />
-          </Row>
-        </View>
-      ) : null}
     </Card>
   );
 
@@ -682,7 +689,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
   const cellFree = cell != null ? ev.responses.filter((r) => r.slots.includes(cell)).map((r) => r.name) : [];
   const cellBusy = cell != null ? ev.responses.filter((r) => !r.slots.includes(cell)).map((r) => r.name) : [];
   const groupCard = (
-    <Card style={wide ? { flex: 1, minWidth: 0 } : undefined} testID="groupcard">
+    <Card style={wide ? [{ flex: 1, minWidth: 0 }, isWeb && !f && ({ position: 'sticky', top: 16 } as any)] : undefined} testID="groupcard">
       <H2>Everyone's availability</H2>
       <Hint style={{ marginBottom: 12 }} testID="resp-count">
         {!n ? 'Nobody has replied yet — share the link!'
@@ -711,6 +718,15 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
           })}
         </Row>
       ) : null}
+      {!n ? (
+        <View style={{ alignItems: 'center', paddingVertical: 28, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1.5, borderStyle: 'dashed', borderColor: t.lineStrong }} testID="group-empty">
+          <T size={34}>👥</T>
+          <T w="semibold" style={{ textAlign: 'center', marginTop: 8 }}>Everyone's free times will show up here</T>
+          <Hint style={{ textAlign: 'center', marginTop: 4 }}>As people reply, a heatmap shows when most of the group is free.</Hint>
+          {ev.is_admin ? <Button small variant="primary" icon="🔗" title="Copy invite link" style={{ marginTop: 14 }} onPress={shareInvite} /> : null}
+        </View>
+      ) : (
+      <>
       <TimeGrid testID="group-grid" kind="heat" grid={ev.grid} slotMin={ev.slot_min} counts={counts} total={shown.length}
         allHighlight={shown.length > 1 || !!focus} selected={cell} onSelect={setCell} />
       <Row wrap gap={14} style={{ marginTop: 10 }}>
@@ -727,26 +743,27 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
             </Hint>
           )}
       </View>
+      </>
+      )}
     </Card>
   );
 
   // ------------------------------------------------------------ best times
   const dur = durationLabel(ev.duration_min);
   const best = (
-    <Card testID="best">
+    <Card testID="best" style={wide && f ? { flex: 1, minWidth: 0 } : undefined}>
       <H2>✨ Best times</H2>
       {ev.suggestions.length ? (
         <Hint style={{ marginTop: 2 }}>
-          Ranked by how many people can make the full {dur}. {ev.is_admin ? 'Lock one in to tell everyone.' : `${ev.organizer} will pick the final time.`}
+          Ranked by how many people can make the full {dur}.{f ? '' : ev.is_admin ? ' Lock one in to tell everyone.' : ` ${ev.organizer} will pick the final time.`}
         </Hint>
       ) : null}
       <View style={{ gap: 10, marginTop: 14 }}>
         {!ev.suggestions.length ? (
           <View style={{ alignItems: 'center', padding: 20 }}>
-            <T size={32}>{n ? '🧩' : '📬'}</T>
+            <T size={32}>🧩</T>
             <T muted style={{ textAlign: 'center', marginTop: 6 }}>
-              {n ? `Nobody has a free stretch of the full ${dur} yet.\nAsk people to add more times, or make the event shorter.`
-                : 'Best times show up here once people add their availability.\nShare the invite link with the group.'}
+              {`Nobody has a free stretch of the full ${dur} yet.\nAsk people to add more times, or make the event shorter.`}
             </T>
           </View>
         ) : null}
@@ -819,10 +836,12 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
             ys.current.mygrid = e.nativeEvent.layout.y + (ys.current.mygridLocal ?? 0);
           }}
         >
-          {myCard}
+          {f ? null : myCard}
           {groupCard}
+          {/* Locked in: nothing left to fill in, so the heatmap and the ranked times sit side by side. */}
+          {f && wide && n ? best : null}
         </View>
-        <View onLayout={(e) => (ys.current.best = e.nativeEvent.layout.y)}>{best}</View>
+        {n && !(f && wide) ? <View onLayout={(e) => (ys.current.best = e.nativeEvent.layout.y)}>{best}</View> : null}
       </Screen>
       {showSavebar ? (
         <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: insets.bottom + 16, alignItems: 'center', paddingHorizontal: 16 }}>

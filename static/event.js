@@ -36,8 +36,9 @@ function fmtHours(a, b, tz = ev.tz) {
   // 12 AM"), so only use it within one day.
   const day = (t) => fmtIn(tz, { year: 'numeric', month: 'numeric', day: 'numeric' }).format(new Date(t * 1000));
   const sameDay = day(a) === day(b);
-  try { if (sameDay && f.formatRange) return f.formatRange(new Date(a * 1000), new Date(b * 1000)); } catch {}
-  return `${f.format(new Date(a * 1000))} – ${f.format(new Date(b * 1000))}`;
+  let out = `${f.format(new Date(a * 1000))} – ${f.format(new Date(b * 1000))}`;
+  try { if (sameDay && f.formatRange) out = f.formatRange(new Date(a * 1000), new Date(b * 1000)); } catch {}
+  return out.replace(/[ \u2009\u202f]/g, '\u00a0');  // one line: "7 – 9 PM", never "7 – 9 / PM"
 }
 // For friends in another time zone: "9 – 11 PM your time" ("Sat 1 – 3 AM your time" if the day differs).
 const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -650,6 +651,11 @@ async function setDeadline(value) {
 function renderFinal() {
   const f = ev.final;
   $('final').hidden = !f;
+  // Locked in: nothing left to fill in. The heatmap and the ranked times share the row.
+  $('my-card').hidden = !!f;
+  $('cols').classList.toggle('locked', !!f);
+  if (f && $('best').parentNode !== $('cols')) $('cols').appendChild($('best'));
+  if (!f && $('best').parentNode === $('cols')) $('cols').after($('best'));
   // Invitees already have the link: keep sharing small so their own task comes first.
   // For the organizer it's the main action until a time is locked in ("Add to calendar" then).
   $('copy-link').classList.toggle('primary', ev.is_admin && !f);
@@ -658,7 +664,11 @@ function renderFinal() {
   $('share-row').classList.toggle('compact', !ev.is_admin);
   $('copy-link-text').textContent = ev.is_admin ? 'Copy invite link' : 'Share this link';
   if (!f) return;
-  $('final-when').textContent = fmtRange(f.start, f.end, true);
+  $('final-when').replaceChildren(fmtDayLong(f.start));
+  const hrs = document.createElement('div');
+  hrs.className = 'hours';
+  hrs.textContent = fmtHours(f.start, f.end);
+  $('final-when').appendChild(hrs);
   const yt = yourTime(f.start, f.end);
   if (yt) { const d = document.createElement('div'); d.className = 'yt'; d.textContent = yt; $('final-when').appendChild(d); }
   const free = ev.responses.filter((r) => {
@@ -715,6 +725,10 @@ let focusPerson = null;  // name whose times the heatmap shows on its own (click
 
 function renderPeople() {
   const n = ev.responses.length;
+  $('group-empty').hidden = n > 0;
+  $('group-empty-copy').hidden = !ev.is_admin;
+  $('group-body').hidden = !n;
+  $('best').hidden = !n;  // the empty heatmap says it all until someone replies
   if (focusPerson && !findResponse(focusPerson)) focusPerson = null;
   $('resp-count').textContent = !n ? 'Nobody has replied yet — share the link!'
     : focusPerson ? `Showing only ${focusPerson}'s times — click again for everyone`
@@ -756,7 +770,8 @@ function renderSuggestions() {
       : `<li class="empty-state"><span class="icon">📬</span>Best times show up here once people add their availability.<br>Copy the invite link above and send it to the group.</li>`;
     return;
   }
-  $('best-hint').textContent = ev.is_admin
+  $('best-hint').textContent = ev.final ? `Ranked by how many people can make the full ${dur}.`
+    : ev.is_admin
     ? `Ranked by how many people can make the full ${dur}. Lock one in to tell everyone.`
     : `Ranked by how many people can make the full ${dur}. ${ev.organizer} will pick the final time.`;
 
@@ -908,7 +923,8 @@ async function save() {
   }
   const existing = findResponse(name);
   const myName = store.get(`gs:name:${ev.id}`);
-  const isMe = myName && myName.trim().toLocaleLowerCase() === name.toLocaleLowerCase();
+  const same = (x) => !!x && x.trim().toLocaleLowerCase() === name.toLocaleLowerCase();
+  const isMe = same(myName) || (ev.is_admin && same(ev.organizer));
   if (existing && !isMe && !confirm(`${existing.name} has already replied. Saving will replace their times.\n\nIs this you? If not, press Cancel and add your last initial (e.g. "${existing.name} K.").`)) {
     $('name').focus();
     return;
@@ -1033,7 +1049,8 @@ async function init() {
   setupMyGrid();
   await refresh({ force: true });
 
-  const saved = store.get(`gs:name:${eventId}`) || store.get('gs:lastName') || '';
+  // The organizer already told us their name when creating the event.
+  const saved = store.get(`gs:name:${eventId}`) || (ev.is_admin ? ev.organizer : '') || store.get('gs:lastName') || '';
   $('name').value = saved;
   $('email').value = store.get(`gs:email:${eventId}`) ?? store.get('gs:email') ?? '';
   if (saved) loadMine(saved);
@@ -1099,6 +1116,7 @@ async function init() {
     if (b) setDeadline(endOfDayIn(+b.dataset.days));
   });
   $('deadline-clear').addEventListener('click', () => setDeadline(null));
+  $('group-empty-copy').addEventListener('click', () => $('copy-link').click());
   $('copy-link').addEventListener('click', async () => {
     const url = $('share-link').value;
     if (navigator.share && matchMedia('(pointer: coarse)').matches) {

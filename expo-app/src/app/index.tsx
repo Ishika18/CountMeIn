@@ -268,7 +268,7 @@ export default function CreateScreen() {
           <T style={{ flex: 1 }} testID="summary">
             <T w="bold">{durLabel(duration)}</T> sometime{' '}
             {startDate === endDate ? <>on <T w="bold">{fmtDateIso(startDate)}</T></> : <>between <T w="bold">{fmtDateIso(startDate)}</T> and <T w="bold">{fmtDateIso(endDate)}</T> ({days} days)</>}
-            , <T w="bold">{hourLabel(dayStart)}–{hourLabel(dayEnd)}</T>
+            , <T w="bold">{`${hourLabel(dayStart)}–${hourLabel(dayEnd)}`.replace(/ /g, '\u00a0').replace('–', '\u2060–\u2060')}</T>
             {dlTs ? <>. Replies close <T w="bold">{new Date(dlTs * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</T></> : null}.
             {warn ? <T w="semibold" color={t.danger}>{'\n'}{warn}</T> : null}
           </T>

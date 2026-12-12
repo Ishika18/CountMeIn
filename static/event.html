@@ -4,6 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Count Me In</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235b4fe0'/%3E%3Cg transform='translate(4 4)' fill='none' stroke='white' stroke-width='2.2' stroke-linecap='round'%3E%3Crect x='3' y='4' width='18' height='17' rx='3'/%3E%3Cpath d='M3 9.5h18M8 2.5v3M16 2.5v3M8.5 15l2.2 2.2L15.5 13'/%3E%3C/g%3E%3C/svg%3E">
+  <meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121117" media="(prefers-color-scheme: dark)">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
@@ -92,11 +95,12 @@
         <button class="btn link" id="unlock" hidden>Change time</button>
       </div>
       <p class="email-note" id="email-note" hidden></p>
+      <p class="email-note" id="final-closed">🔒 Replies are closed now that the time is locked in.</p>
     </section>
 
-    <div class="cols">
+    <div class="cols" id="cols">
       <!-- My availability -->
-      <section class="card">
+      <section class="card" id="my-card">
         <div class="card-head">
           <div>
             <h2>When are you free?</h2>
@@ -141,29 +145,39 @@
                 </div>
               </div>
             </div></li>
-            <li id="step-save"><span class="num">3</span><span><button class="btn primary small" id="save">Save my times</button></span></li>
+          </ol>
+          <div id="my-grid-wrap">
+            <div class="grid-scroll"><table class="grid edit" id="my-grid"></table></div>
+            <p class="more-days">Scroll sideways for more days →</p>
+            <div class="legend">
+              <span><span class="sw" style="background:var(--good-cell)"></span> Free</span>
+              <span><span class="sw" style="background:var(--cell)"></span> Not free</span>
+              <span><span class="sw" style="background:var(--cell-past)"></span> Past</span>
+            </div>
+          </div>
+          <!-- Step 3 comes after the grid it saves -->
+          <ol class="steps">
+            <li id="step-save"><span class="num">3</span><span class="save-wrap"><button class="btn primary" id="save">Save my times</button></span></li>
           </ol>
           <div class="status status-line" id="save-status"></div>
-        </div>
-        <div id="my-grid-wrap">
-          <div class="grid-scroll"><table class="grid edit" id="my-grid"></table></div>
-          <p class="more-days">Scroll sideways for more days →</p>
-          <div class="legend">
-            <span><span class="sw" style="background:var(--good-cell)"></span> Free</span>
-            <span><span class="sw" style="background:var(--cell)"></span> Not free</span>
-            <span><span class="sw" style="background:var(--cell-past)"></span> Past</span>
-          </div>
         </div>
       </section>
 
       <!-- Group availability -->
-      <section class="card">
+      <section class="card group-card" id="group-card">
         <div class="card-head">
           <div>
             <h2>Everyone's availability</h2>
             <p class="hint" id="resp-count"></p>
           </div>
         </div>
+        <div class="group-empty" id="group-empty" hidden>
+          <span class="icon" aria-hidden="true">👥</span>
+          <b>Everyone's free times will show up here</b>
+          <span class="hint">As people reply, a heatmap shows when most of the group is free.</span>
+          <button class="btn primary small" id="group-empty-copy" hidden>Copy invite link</button>
+        </div>
+        <div id="group-body">
         <div class="people" id="people"></div>
         <div class="grid-scroll"><table class="grid heat" id="group-grid"></table></div>
         <p class="more-days">Scroll sideways for more days →</p>
@@ -172,6 +186,7 @@
           <span><span class="sw" style="background:var(--good-cell)"></span> Everyone</span>
         </div>
         <div class="cell-info" id="cell-info"><i class="e">👆</i>Hover or tap a time to see who's free.</div>
+        </div>
       </section>
     </div>
 
