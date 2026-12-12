@@ -329,6 +329,7 @@ function renderQuickPreview() {
     td.classList.toggle('ghost', !!want && want.has(s) && !mine.has(s));
     td.classList.toggle('ghost-off', !!want && !want.has(s) && mine.has(s));
   }
+  revealGhosts(table);
   const rep = $('quick-replace');
   if (!want) return (rep.hidden = true);
   const adding = mine.size > 0;
@@ -1022,6 +1023,22 @@ async function refresh({ force = false, quiet = false } = {}) {
   if (!force && snapshot === lastSnapshot) return;  // nothing changed: don't disturb the page
   lastSnapshot = snapshot;
   renderGroup();
+}
+
+// Typed times preview off to the side (e.g. the weekend on a phone)? Scroll sideways to show them.
+// Only when none of the changed days is already in view, so it never jumps around while you type.
+function revealGhosts(table) {
+  const box = table.closest('.grid-scroll');
+  const cells = [...table.querySelectorAll('td.ghost, td.ghost-off')];
+  const key = cells.map((td) => td.dataset.s).join(',');
+  if (key === revealGhosts.last) return;
+  revealGhosts.last = key;
+  if (!cells.length || !box || box.scrollWidth <= box.clientWidth + 4) return;
+  const label = (table.querySelector('tbody th') || {}).offsetWidth || 0;  // the sticky time column
+  const left = box.scrollLeft + label, right = box.scrollLeft + box.clientWidth;
+  if (cells.some((td) => td.offsetLeft >= left - 1 && td.offsetLeft + td.offsetWidth <= right + 1)) return;
+  const first = Math.min(...cells.map((td) => td.offsetLeft));
+  box.scrollTo({ left: Math.max(0, first - label - 8), behavior: 'smooth' });
 }
 
 // Flag grids that are wider than their box (and not scrolled to the end) so the "more days" hint shows.

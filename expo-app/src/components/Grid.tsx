@@ -3,7 +3,7 @@
 //    or press-and-hold then drag to paint a block; a quick swipe still scrolls the page.
 //    Tap a day's header to select/clear the whole day.
 //  - "heat": everyone's availability as a heatmap. Tap (or hover, on the web) to see who's free.
-import { memo, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform, Pressable, ScrollView, View, type GestureResponderEvent, type LayoutChangeEvent, type NativeSyntheticEvent,
   type NativeScrollEvent,
@@ -81,11 +81,30 @@ function TimeGridInner(p: GridProps) {
   const [atEnd, setAtEnd] = useState(true);
   const [live, setLive] = useState<Set<number> | null>(null); // the selection while a drag is in progress
   const contentW = useRef(0);
+  const hscroll = useRef<any>(null);
+  const scrollX = useRef(0);
   const colW = width ? Math.max(44, Math.min(84, Math.floor((width - LABEL_W - GAP * nCols) / nCols))) : 44;
   const step = colW + GAP;
   const now = nowSec();
   const isPast = (s: number | null) => s == null || s + slotMin * 60 <= now;
   const mine = live ?? p.mine ?? new Set<number>();
+
+  // Typed times preview off to the side (e.g. the weekend on a phone)? Scroll sideways to show them.
+  // Only when none of the changed days is already in view, so it never jumps around while you type.
+  const ghostKey = [...(p.ghostOn ?? []), ...(p.ghostOff ?? [])].sort((a, b) => a - b).join(',');
+  useEffect(() => {
+    const changed = new Set<number>(ghostKey ? ghostKey.split(',').map(Number) : []);
+    const viewW = width - LABEL_W;
+    if (!changed.size || viewW <= 0 || contentW.current <= viewW + 4) return;
+    const colsHit = grid.days.map((d, c) => (d.slots.some((x) => x != null && changed.has(x)) ? c : -1)).filter((c) => c >= 0);
+    if (!colsHit.length) return;
+    const x0 = scrollX.current;
+    const inView = (c: number) => c * step >= x0 - 1 && c * step + colW <= x0 + viewW + 1;
+    if (colsHit.some(inView)) return;
+    const x = Math.max(0, Math.min(colsHit[0] * step - 8, contentW.current - viewW));
+    hscroll.current?.scrollTo({ x, animated: true });
+    scrollX.current = x;
+  }, [ghostKey, width, step, colW, grid.days]);
 
   // Latest props for gesture callbacks (they're created once per render but may fire later).
   const latest = useRef(p);
@@ -256,12 +275,14 @@ function TimeGridInner(p: GridProps) {
           {endMin % 60 === 0 ? label(endMin) : null}
         </View>
         <HScroll
+          ref={hscroll}
           horizontal
           showsHorizontalScrollIndicator
           scrollEnabled={!live}
           scrollEventThrottle={64}
           onScroll={(e: NativeSyntheticEvent<NativeScrollEvent>) => {
             const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+            scrollX.current = contentOffset.x;
             setAtEnd(contentOffset.x + layoutMeasurement.width >= contentSize.width - 4);
           }}
           onContentSizeChange={(w: number) => { contentW.current = w; setAtEnd(w <= width - LABEL_W + 4); }}
