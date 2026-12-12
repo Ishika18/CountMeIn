@@ -178,9 +178,9 @@ async function main() {
 
   server.listen(PORT, HOST, () => {
     console.log(`Count Me In running → http://localhost:${PORT}  (database: ${db.kind})`);
-    console.log(process.env.SMTP_HOST
-      ? `Email alerts: sending via ${process.env.SMTP_HOST}`
-      : 'Email alerts: SMTP_HOST not set, so emails are saved to the outbox/ folder instead of sent');
+    console.log(process.env.RESEND_API_KEY ? 'Email alerts: sending via the Resend API'
+      : process.env.SMTP_HOST ? `Email alerts: sending via ${process.env.SMTP_HOST}`
+      : 'Email alerts: RESEND_API_KEY / SMTP_HOST not set, so emails are saved to the outbox/ folder instead of sent');
   });
   const stop = async () => {
     server.close();

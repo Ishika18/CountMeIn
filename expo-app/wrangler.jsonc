@@ -1,0 +1,30 @@
+// Cloudflare Workers config for Count Me In (website + API). See README → "Cloudflare".
+// Deploys on every push to GitHub once the repo is connected in Workers Builds, or by hand:
+//   npm run build:web && npx wrangler deploy
+// Secrets (Worker → Settings → Variables and Secrets, or `npx wrangler secret put NAME`):
+//   DATABASE_URL (required), RESEND_API_KEY + EMAIL_FROM (email alerts), PUBLIC_URL (your domain)
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "count-me-in",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    // These need the Worker (event pages get their link-preview title from the database).
+    "run_worker_first": ["/", "/e/*", "/api/*"]
+  },
+  "alias": {
+    "nodemailer": "./worker/no-nodemailer.ts"
+  },
+  "vars": {
+    // No disk on Workers: without RESEND_API_KEY, emails are only logged.
+    "OUTBOX_DIR": "none"
+  },
+  // Optional, makes the database much faster: create a Hyperdrive config for your DATABASE_URL
+  // (`npx wrangler hyperdrive create count-me-in-db --connection-string="postgres://…"`)
+  // and uncomment with the id it prints.
+  // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id>" }],
+  "observability": { "enabled": true }
+}

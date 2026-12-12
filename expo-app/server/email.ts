@@ -1,6 +1,8 @@
 // Email alerts: "the time is locked in", with a calendar invite attached.
+// RESEND_API_KEY set → sent through Resend's web API (works on Cloudflare Workers, which can't use SMTP).
 // SMTP_HOST set → sent through any SMTP server (Gmail app password, Resend, SendGrid, Postmark…).
-// Not set → each email is written to OUTBOX_DIR as an .eml file you can open in Mail.
+// Neither → each email is written to OUTBOX_DIR as an .eml file you can open in Mail
+// (OUTBOX_DIR=none: just logged, for hosts without a disk).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -10,7 +12,7 @@ import type { EventRow } from './logic';
 import { icsText, utcStamp } from './logic';
 
 const env = (k: string, d = '') => process.env[k] || d;
-export const emailConfigured = () => !!env('SMTP_HOST');
+export const emailConfigured = () => !!(env('RESEND_API_KEY') || env('SMTP_HOST'));
 
 /** "Friday, Dec 12 · 6:00 – 8:00 PM (EST)" in the event's time zone. */
 export function fmtWhen(ev: EventRow, start: number): string {
@@ -66,7 +68,7 @@ function message(ev: EventRow, start: number, baseUrl: string, name: string, to:
   <p style="margin:0;font-size:14px"><a href="${esc(link)}" style="color:#6b5cff">Open the event page</a></p>
   <p style="margin:20px 0 0;font-size:12px;color:#888">You’re getting this because you left your email on this Count Me In event.</p>
 </div></body></html>`;
-  const from = env('SMTP_FROM') || env('SMTP_USER') || 'countmein@localhost';
+  const from = env('EMAIL_FROM') || env('SMTP_FROM') || env('SMTP_USER') || 'countmein@localhost';
   return {
     from: { name: 'Count Me In', address: from },
     to: { name, address: to },
@@ -77,8 +79,49 @@ function message(ev: EventRow, start: number, baseUrl: string, name: string, to:
   };
 }
 
-async function deliver(messages: ReturnType<typeof message>[]) {
+type Message = ReturnType<typeof message>;
+
+const quoteName = (s: string) => `"${s.replace(/["\\\r\n]/g, ' ')}"`;
+
+/** One email through Resend's HTTP API (https://resend.com/docs/api-reference/emails/send-email). */
+async function sendViaResend(m: Message) {
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${env('RESEND_API_KEY')}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      from: `${quoteName(m.from.name)} <${m.from.address}>`,
+      to: [`${quoteName(m.to.name)} <${m.to.address}>`],
+      subject: m.subject,
+      text: m.text,
+      html: m.html,
+      attachments: m.attachments.map((a) => ({
+        filename: a.filename,
+        content: Buffer.from(a.content, 'utf8').toString('base64'),
+        content_type: a.contentType,
+      })),
+    }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) throw new Error(`Resend answered ${r.status}: ${(await r.text()).slice(0, 300)}`);
+}
+
+async function deliver(messages: Message[]) {
   try {
+    if (env('RESEND_API_KEY')) {
+      for (const m of messages) {
+        try {
+          await sendViaResend(m);
+          console.log(`[email] sent: ${m.to.address} — ${m.subject}`);
+        } catch (err) {
+          console.log(`[email] failed for ${m.to.address}: ${(err as Error).message}`);
+        }
+      }
+      return;
+    }
+    if (!emailConfigured() && env('OUTBOX_DIR') === 'none') {
+      for (const m of messages) console.log(`[email] not sent (no RESEND_API_KEY or SMTP_HOST): ${m.to.address} — ${m.subject}`);
+      return;
+    }
     if (!emailConfigured()) {
       const dir = path.resolve(env('OUTBOX_DIR', 'outbox'));
       mkdirSync(dir, { recursive: true });
@@ -120,6 +163,9 @@ export function sendLockedInEmails(ev: EventRow, start: number, baseUrl: string,
   pending.add(job);
   void job.finally(() => pending.delete(job));
 }
+
+/** Emails still going out. The Cloudflare Worker hands this to waitUntil so they finish after the reply. */
+export const emailsInFlight = () => (pending.size ? Promise.allSettled([...pending]).then(() => {}) : null);
 
 /** On shutdown: give emails that are still going out a chance to finish (up to `ms`). */
 export async function flushEmails(ms = 15000) {

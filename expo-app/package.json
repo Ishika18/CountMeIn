@@ -36,7 +36,8 @@
     "@types/react": "~19.3.0",
     "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "wrangler": "^4.173.1"
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -49,6 +50,7 @@
     "build:server": "esbuild server/index.ts --bundle --platform=node --target=node20 --format=esm --external:@electric-sql/pglite --external:pg-native --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --outfile=dist-server/index.mjs",
     "build": "npm run build:web && npm run build:server",
     "start:prod": "node dist-server/index.mjs",
+    "deploy:cloudflare": "npm run build:web && wrangler deploy",
     "typecheck": "tsc --noEmit",
     "test:api": "python3 tests/api_test.py",
     "test:e2e": "python3 tests/e2e.py"

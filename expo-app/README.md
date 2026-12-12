@@ -71,6 +71,37 @@ Database → connection string). Copy the connection string, e.g.
 *New → Blueprint*, pick this repo, paste the `DATABASE_URL` when asked, and deploy.
 You get `https://count-me-in.onrender.com` (or similar), serving the website and the API.
 
+**Cloudflare (auto-deploys on every push to GitHub, free, never sleeps):** the website is served
+from Cloudflare's edge and the API runs as a Worker ([`worker/index.ts`](worker/index.ts),
+config in [`wrangler.jsonc`](wrangler.jsonc)); the data stays in your Postgres.
+
+1. In the Cloudflare dashboard: **Workers & Pages → Create → Import a repository**, connect GitHub
+   and pick this repo. Then set:
+   - **Project name:** `count-me-in` (must match `name` in `wrangler.jsonc`)
+   - **Root directory** (under advanced settings): `expo-app`
+   - **Build command:** `npm run build:web`
+   - **Deploy command:** `npx wrangler deploy`
+2. Open the new Worker → **Settings → Variables and Secrets** and add, each as type **Secret**:
+   - `DATABASE_URL`: the connection string from step 1
+   - `PUBLIC_URL`: your address, e.g. `https://countmein.yourdomain.com` (used in email links)
+3. **Settings → Domains & Routes → Add → Custom domain**, e.g. `countmein.yourdomain.com`.
+   If the domain is already on Cloudflare, the DNS record and HTTPS certificate are made for you.
+4. Push to `main` (or click **Retry build**). Every later push to `main` deploys by itself; pushes to
+   other branches get their own preview link.
+
+Check it at `https://countmein.yourdomain.com/api/health`. To deploy from your computer instead:
+`npx wrangler login`, then `npm run deploy:cloudflare`.
+
+*Email alerts on Cloudflare* go through [Resend](https://resend.com) (free for 3,000 emails a
+month), because Workers can't use SMTP: add your domain in Resend (it can add the DNS records to
+Cloudflare for you), then add the secrets `RESEND_API_KEY` and `EMAIL_FROM` (e.g.
+`countmein@yourdomain.com`). Without them, lock-ins still work and emails are only logged.
+
+*Faster database (optional):* every request opens a new database connection. Cloudflare
+[Hyperdrive](https://developers.cloudflare.com/hyperdrive/) keeps them open near your database:
+`npx wrangler hyperdrive create count-me-in-db --connection-string="postgres://…"`, then
+uncomment the `hyperdrive` line in `wrangler.jsonc` with the id it prints, and push.
+
 **Anywhere that runs Docker** (Fly.io, Railway, Google Cloud Run, a VPS):
 
 ```bash
@@ -85,7 +116,8 @@ docker run -p 8787:8787 -e DATABASE_URL='postgres://…' count-me-in
 | `DATABASE_URL` | Postgres connection string. Unset → embedded PGlite in `PGLITE_DIR` (fine for trying it; use a volume) |
 | `PORT` | default `8787` |
 | `PUBLIC_URL` | address used for links in emails (defaults to the address the request came in on) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | email alerts through any SMTP service (Resend, Postmark, SendGrid, Gmail app password). Unset → emails are saved as `.eml` files in `OUTBOX_DIR` |
+| `RESEND_API_KEY`, `EMAIL_FROM` | email alerts through Resend's web API (the only option on Cloudflare; works everywhere) |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | email alerts through any SMTP service (Resend, Postmark, SendGrid, Gmail app password). Neither set → emails are saved as `.eml` files in `OUTBOX_DIR` |
 | `PGLITE_DIR`, `OUTBOX_DIR`, `WEB_DIR` | where the embedded database, unsent emails and the website build live |
 
 ### 3. iPhone and Android apps

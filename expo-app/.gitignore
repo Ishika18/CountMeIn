@@ -52,3 +52,7 @@ dist-server/
 
 # test output
 tests/e2e-shots/
+
+# Cloudflare
+.wrangler/
+.dev.vars*
