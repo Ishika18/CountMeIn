@@ -1,4 +1,6 @@
 // Email alerts: "the time is locked in", with a calendar invite attached.
+// On Cloudflare Workers with an EMAIL binding (send_email in wrangler.jsonc) and EMAIL_FROM set →
+// sent through Cloudflare Email Service.
 // RESEND_API_KEY set → sent through Resend's web API (works on Cloudflare Workers, which can't use SMTP).
 // SMTP_HOST set → sent through any SMTP server (Gmail app password, Resend, SendGrid, Postmark…).
 // Neither → each email is written to OUTBOX_DIR as an .eml file you can open in Mail
@@ -12,7 +14,22 @@ import type { EventRow } from './logic';
 import { icsText, utcStamp } from './logic';
 
 const env = (k: string, d = '') => process.env[k] || d;
-export const emailConfigured = () => !!(env('RESEND_API_KEY') || env('SMTP_HOST'));
+/** Cloudflare's send_email binding (the Worker hands it over with useCloudflareEmail). */
+export interface CloudflareEmail {
+  send(m: {
+    from: { name: string; email: string }; to: { name: string; email: string }; subject: string;
+    text: string; html: string;
+    attachments: { disposition: 'attachment'; filename: string; type: string; content: Uint8Array }[];
+  }): Promise<{ messageId: string }>;
+}
+let cfEmail: CloudflareEmail | null = null;
+/** Used only when EMAIL_FROM is set (an address on a domain onboarded for sending) and
+ *  RESEND_API_KEY isn't (setting it switches to Resend). */
+export function useCloudflareEmail(binding: CloudflareEmail | undefined) {
+  cfEmail = binding && env('EMAIL_FROM') && !env('RESEND_API_KEY') ? binding : null;
+}
+
+export const emailConfigured = () => !!(cfEmail || env('RESEND_API_KEY') || env('SMTP_HOST'));
 
 /** "Friday, Dec 12 · 6:00 – 8:00 PM (EST)" in the event's time zone. */
 export function fmtWhen(ev: EventRow, start: number): string {
@@ -105,8 +122,40 @@ async function sendViaResend(m: Message) {
   if (!r.ok) throw new Error(`Resend answered ${r.status}: ${(await r.text()).slice(0, 300)}`);
 }
 
+/** One email through Cloudflare Email Service (https://developers.cloudflare.com/email-service/). */
+async function sendViaCloudflare(binding: CloudflareEmail, m: Message) {
+  try {
+    await binding.send({
+      from: { name: m.from.name, email: m.from.address },
+      to: { name: m.to.name, email: m.to.address },
+      subject: m.subject,
+      text: m.text,
+      html: m.html,
+      attachments: m.attachments.map((a) => ({
+        disposition: 'attachment' as const, filename: a.filename, type: a.contentType,
+        content: new TextEncoder().encode(a.content),
+      })),
+    });
+  } catch (err) {
+    // e.g. E_RECIPIENT_PLAN_RESTRICTED: on the Workers Free plan only verified addresses get mail.
+    const code = (err as { code?: string }).code;
+    throw new Error(code ? `${code}: ${(err as Error).message}` : (err as Error).message);
+  }
+}
+
 async function deliver(messages: Message[]) {
   try {
+    if (cfEmail) {
+      for (const m of messages) {
+        try {
+          await sendViaCloudflare(cfEmail, m);
+          console.log(`[email] sent via Cloudflare: ${m.to.address} — ${m.subject}`);
+        } catch (err) {
+          console.log(`[email] failed for ${m.to.address}: ${(err as Error).message}`);
+        }
+      }
+      return;
+    }
     if (env('RESEND_API_KEY')) {
       for (const m of messages) {
         try {

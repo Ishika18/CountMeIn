@@ -92,10 +92,21 @@ config in [`wrangler.jsonc`](wrangler.jsonc)); the data stays in your Postgres.
 Check it at `https://countmein.yourdomain.com/api/health`. To deploy from your computer instead:
 `npx wrangler login`, then `npm run deploy:cloudflare`.
 
-*Email alerts on Cloudflare* go through [Resend](https://resend.com) (free for 3,000 emails a
-month), because Workers can't use SMTP: add your domain in Resend (it can add the DNS records to
-Cloudflare for you), then add the secrets `RESEND_API_KEY` and `EMAIL_FROM` (e.g.
-`countmein@yourdomain.com`). Without them, lock-ins still work and emails are only logged.
+*Email alerts on Cloudflare* go through [Cloudflare Email Service](https://developers.cloudflare.com/email-service/)
+(the `EMAIL` binding in `wrangler.jsonc`):
+
+1. **Compute → Email Service → Email Sending → Onboard Domain**, and pick your domain.
+   Cloudflare adds the DNS records it needs (SPF, DKIM, bounce handling) by itself.
+2. Add the secret `EMAIL_FROM`, an address on that domain, e.g. `countmein@yourdomain.com`.
+
+On the **Workers Free** plan, Cloudflare only delivers to addresses you've verified under
+**Email Routing → Destination Addresses**, which is fine for trying it out but not for friends'
+addresses. The **Workers Paid** plan ($5/month) sends to anyone, with 3,000 emails a month included.
+Failed sends show in the Worker's logs with Cloudflare's reason (e.g. `E_RECIPIENT_PLAN_RESTRICTED`).
+
+Prefer [Resend](https://resend.com) (free for 3,000 emails a month to anyone)? Add your domain in
+Resend and also set the secret `RESEND_API_KEY`: emails then go through Resend instead. Without
+`EMAIL_FROM` or `RESEND_API_KEY`, lock-ins still work and emails are only logged.
 
 *Faster database (optional):* every request opens a new database connection. Cloudflare
 [Hyperdrive](https://developers.cloudflare.com/hyperdrive/) keeps them open near your database:
@@ -116,7 +127,8 @@ docker run -p 8787:8787 -e DATABASE_URL='postgres://…' count-me-in
 | `DATABASE_URL` | Postgres connection string. Unset → embedded PGlite in `PGLITE_DIR` (fine for trying it; use a volume) |
 | `PORT` | default `8787` |
 | `PUBLIC_URL` | address used for links in emails (defaults to the address the request came in on) |
-| `RESEND_API_KEY`, `EMAIL_FROM` | email alerts through Resend's web API (the only option on Cloudflare; works everywhere) |
+| `EMAIL_FROM` | sender address. On Cloudflare this turns on Cloudflare Email Service (the `EMAIL` binding) |
+| `RESEND_API_KEY` | email alerts through Resend's web API instead (works everywhere, Cloudflare included) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | email alerts through any SMTP service (Resend, Postmark, SendGrid, Gmail app password). Neither set → emails are saved as `.eml` files in `OUTBOX_DIR` |
 | `PGLITE_DIR`, `OUTBOX_DIR`, `WEB_DIR` | where the embedded database, unsent emails and the website build live |
 

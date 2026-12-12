@@ -6,14 +6,16 @@
 //   "/e/<id>" and "/api/*" (wrangler.jsonc → assets.run_worker_first), and for 404s.
 // - Database: DATABASE_URL (a secret) or a Hyperdrive binding named HYPERDRIVE, which pools
 //   connections near the database and makes every query much faster.
-// - Email: RESEND_API_KEY (see server/email.ts). SMTP isn't available on Workers.
+// - Email: Cloudflare Email Service through the EMAIL binding once EMAIL_FROM is set, or
+//   RESEND_API_KEY (see server/email.ts). SMTP isn't available on Workers.
 import pg from 'pg';
 import { baseUrl, handleApi, personalizeIndex } from '../server/app';
 import { SCHEMA, type Db } from '../server/schema';
-import { emailsInFlight } from '../server/email';
+import { emailsInFlight, useCloudflareEmail, type CloudflareEmail } from '../server/email';
 
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
+  EMAIL?: CloudflareEmail;
   DATABASE_URL?: string;
   HYPERDRIVE?: { connectionString: string };
   PUBLIC_URL?: string;
@@ -130,6 +132,7 @@ async function route(req: Request, env: Env, db: Db): Promise<Response> {
 
 export default {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
+    useCloudflareEmail(env.EMAIL);
     const db = requestDb(env);
     let res: Response;
     try {

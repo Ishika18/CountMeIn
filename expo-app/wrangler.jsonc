@@ -2,7 +2,7 @@
 // Deploys on every push to GitHub once the repo is connected in Workers Builds, or by hand:
 //   npm run build:web && npx wrangler deploy
 // Secrets (Worker → Settings → Variables and Secrets, or `npx wrangler secret put NAME`):
-//   DATABASE_URL (required), RESEND_API_KEY + EMAIL_FROM (email alerts), PUBLIC_URL (your domain)
+//   DATABASE_URL (required), PUBLIC_URL (your domain), EMAIL_FROM (email alerts; see send_email)
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "count-me-in",
@@ -15,6 +15,11 @@
     // These need the Worker (event pages get their link-preview title from the database).
     "run_worker_first": ["/", "/e/*", "/api/*"]
   },
+  // Email alerts through Cloudflare Email Service: onboard your domain (Compute → Email Service →
+  // Email Sending), then set EMAIL_FROM (e.g. countmein@yourdomain.com). Until EMAIL_FROM is set,
+  // this binding isn't used. The Workers Free plan only delivers to addresses you've verified;
+  // Workers Paid sends to anyone.
+  "send_email": [{ "name": "EMAIL" }],
   "alias": {
     "nodemailer": "./worker/no-nodemailer.ts"
   },
