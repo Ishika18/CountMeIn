@@ -484,15 +484,11 @@ function renderPoll() {
   const collapsed = on && !showAll;
   $('poll').hidden = !on;
   $('my-grid-wrap').hidden = collapsed || !!ev.final;  // once a time is locked in, the (uneditable) grid is just noise
-  $('quick-lead').textContent = collapsed
-    ? "Type when you're free, in your own words:"
-    : "Type when you're free, or drag over the times on the grid (tap a day for all of it):";
+  $('quick-lead').textContent = collapsed ? "Type when you're free" : "Type when you're free, or drag on the grid";
   $('poll-toggle').textContent = collapsed ? 'Show the grid' : 'Hide the grid';
   $('poll-toggle').setAttribute('aria-expanded', String(!collapsed));
   if (!on) return;
-  $('poll-lead').textContent = savedOnce
-    ? 'The times that work best for the group so far — your answers:'
-    : 'Or just answer these — the times that work best for the group so far:';
+  $('poll-lead').textContent = savedOnce ? 'Your answers to the top times:' : 'Or just answer the top times so far:';
 
   // Keep the same rows while someone is answering; refresh the counts only.
   const fresh = ev.suggestions.slice(0, POLL_MAX_OPTIONS);
@@ -518,8 +514,8 @@ function renderPoll() {
         <div class="p-who"></div>
       </div>
       <div class="p-btns">
-        <button class="btn small yn y" data-ans="yes" aria-pressed="${ans === 'yes'}">✓ Yes</button>
-        <button class="btn small yn n" data-ans="no" aria-pressed="${ans === 'no'}">✕ No</button>
+        <button class="btn small yn y" data-ans="yes" aria-pressed="${ans === 'yes'}">Yes</button>
+        <button class="btn small yn n" data-ans="no" aria-pressed="${ans === 'no'}">No</button>
       </div>`;
     const who = li.querySelector('.p-who');
     who.appendChild(avatarStack(o.free, 4));
@@ -559,12 +555,12 @@ function renderHeader() {
   document.title = `${ev.title} · Count Me In`;
   $('kicker').textContent = ev.is_admin ? 'Your event' : `${ev.organizer} invited you`;
   $('title').textContent = ev.title;
-  const pill = (el, icon, text) => { el.innerHTML = `<span aria-hidden="true">${icon}</span>`; el.append(text); };
-  pill($('m-organizer'), '👤', ev.organizer);
-  pill($('m-duration'), '⏱', durationLabel(ev.duration_min));
+  const pill = (el, _icon, text) => { el.textContent = text; };
+  pill($('m-organizer'), '', `By ${ev.organizer}`);
+  pill($('m-duration'), '', durationLabel(ev.duration_min));
   const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const city = (z) => z.split('/').pop().replace(/_/g, ' ');
-  pill($('m-tz'), '🌐', `${city(ev.tz)} time`);
+  pill($('m-tz'), '', `${city(ev.tz)} time`);
   $('m-tz').title = ev.tz + (viewerTz && viewerTz !== ev.tz ? ` — you're in ${viewerTz}` : '');
   $('tz-short').textContent = `${city(ev.tz)} time` + (viewerTz && viewerTz !== ev.tz ? ` (you're in ${city(viewerTz)})` : '');
   $('notes').hidden = !ev.notes;
@@ -600,14 +596,14 @@ function renderDeadline() {
     const when = `${fmtDayShort(ev.respond_by)}, ${fmtTime(ev.respond_by)}`;
     const left = ev.respond_by - ev.now;
     el.className = `deadline ${left <= 0 ? 'closed' : ''}`;
-    el.innerHTML = left > 0 ? `<span aria-hidden="true">⏳</span>Reply by ${esc(when)} · ${relTime(left)} left` : `<span aria-hidden="true">🔒</span>Replies closed ${esc(when)}`;
+    el.innerHTML = left > 0 ? `Reply by ${esc(when)} · ${relTime(left)} left` : `Replies closed ${esc(when)}`;
   } else {
     el.hidden = true;
   }
   // Editing card: lock it when responses are closed.
   $('closed-note').hidden = !closed;
   $('closed-note').innerHTML = closed
-    ? `<span>🔒</span><span>${esc(closed)}${
+    ? `<span>${esc(closed)}${
       ev.final ? ''
       : ev.is_admin ? ' You can reopen replies or extend the deadline in <b>Organizer settings</b> above.'
       : ev.respond_by && ev.respond_by <= ev.now ? ` Message ${esc(ev.organizer)} if you still need to reply — they can reopen it.` : ''}</span>`
@@ -692,9 +688,9 @@ function renderFinal() {
   if (a) {
     const others = ev.responses.length > a.count;
     const who = `${a.count} ${a.count === 1 ? 'person' : 'people'}`;
-    $('email-note').textContent = !a.count ? '📧 Nobody left an email, so send the time to the group yourself.'
-      : !a.sending ? `📧 ${who} left an email, but email isn't set up on this server, so the invites were saved to its outbox folder.`
-      : `📧 ${who} got an email with a calendar invite.${others ? ' Tell the rest yourself.' : ''}`;
+    $('email-note').textContent = !a.count ? 'Nobody left an email, so send the time to the group yourself.'
+      : !a.sending ? `${who} left an email, but email isn't set up on this server, so the invites were saved to its outbox folder.`
+      : `${who} got an email with a calendar invite.${others ? ' Tell the rest yourself.' : ''}`;
   }
 }
 
@@ -731,9 +727,9 @@ function renderPeople() {
   $('group-body').hidden = !n;
   $('best').hidden = !n;  // the empty heatmap says it all until someone replies
   if (focusPerson && !findResponse(focusPerson)) focusPerson = null;
-  $('resp-count').textContent = !n ? 'Nobody has replied yet — share the link!'
-    : focusPerson ? `Showing only ${focusPerson}'s times — click again for everyone`
-    : `${n} ${n === 1 ? 'person has' : 'people have'} replied${n > 1 ? ' · click a name to see just their times' : ''}`;
+  $('resp-count').textContent = !n ? 'Nobody has replied yet.'
+    : focusPerson ? `Only ${focusPerson}'s times. Tap again for everyone.`
+    : `${n} ${n === 1 ? 'reply' : 'replies'}${n > 1 ? ' · tap a name to see just theirs' : ''}`;
   $('people').replaceChildren(...ev.responses.map((r) => {
     const c = document.createElement('span');
     c.className = 'person';
@@ -767,19 +763,18 @@ function renderSuggestions() {
   if (!ev.suggestions.length) {
     $('best-hint').textContent = '';
     list.innerHTML = total
-      ? `<li class="empty-state"><span class="icon">🧩</span>Nobody has a free stretch of the full ${esc(dur)} yet.<br>Ask people to add more times, or make the event shorter.</li>`
-      : `<li class="empty-state"><span class="icon">📬</span>Best times show up here once people add their availability.<br>Copy the invite link above and send it to the group.</li>`;
+      ? `<li class="empty-state">Nobody has a free stretch of the full ${esc(dur)} yet.<br>Ask people to add more times, or make the event shorter.</li>`
+      : `<li class="empty-state">Best times show up here once people add their availability.<br>Copy the invite link above and send it to the group.</li>`;
     return;
   }
-  $('best-hint').textContent = ev.final ? `Ranked by how many people can make the full ${dur}.`
-    : ev.is_admin
-    ? `Ranked by how many people can make the full ${dur}. Lock one in to tell everyone.`
-    : `Ranked by how many people can make the full ${dur}. ${ev.organizer} will pick the final time.`;
+  $('best-hint').textContent = ev.final ? ''
+    : ev.is_admin ? 'Lock one in to tell everyone.'
+    : `${ev.organizer} will pick the final time.`;
 
   if (ev.suggestions[0].count < total) {
     const note = document.createElement('li');
     note.className = 'sugg-note';
-    note.innerHTML = `<i class="e">🤔</i>No time works for everyone yet — here are the closest options.`;
+    note.textContent = 'No time works for everyone yet. These are the closest.';
     list.appendChild(note);
   }
   ev.suggestions.forEach((s, i) => {
@@ -788,25 +783,15 @@ function renderSuggestions() {
     const isFinal = ev.final && ev.final.start === s.start;
     li.className = `opt ${isFinal ? 'is-final' : i === 0 && !ev.final ? 'top' : ''}`;
     li.innerHTML = `
-      <div class="datebox">
-        <span class="mon">${esc(fmtPart(s.start, { month: 'short' }))}</span>
-        <span class="day">${esc(fmtPart(s.start, { day: 'numeric' }))}</span>
-        <span class="dow">${esc(fmtPart(s.start, { weekday: 'short' }))}</span>
-      </div>
       <div class="opt-main">
-        <div class="when">${esc(fmtHours(s.start, s.end))}${
-          isFinal ? ' <span class="tag" style="background:var(--good-soft);color:var(--good)">Final</span>'
-          : i === 0 && !ev.final ? ' <span class="tag">Top pick</span>' : ''}</div>
+        <div class="when">${esc(fmtRange(s.start, s.end))}${
+          isFinal ? ' <span class="tag" style="background:var(--good-soft);color:var(--good)">Final</span>' : ''}</div>
         ${yourTime(s.start, s.end) ? `<div class="yt">${esc(yourTime(s.start, s.end))}</div>` : ''}
         <div class="who"></div>
       </div>`;
-    const who = li.querySelector('.who');
-    who.appendChild(avatarStack(s.free));
-    const label = document.createElement('span');
-    label.innerHTML = everyone
-      ? `<span class="badge all">Everyone</span>`
-      : `<span class="badge">${s.count} of ${s.total}</span>Can't make it: ${esc(s.busy.join(', '))}`;
-    who.appendChild(label);
+    li.querySelector('.who').textContent = everyone
+      ? 'Everyone can make it'
+      : `${s.count} of ${s.total} can make it · not ${s.busy.join(', ')}`;
 
     const actions = document.createElement('div');
     if (ev.is_admin) {
@@ -838,7 +823,7 @@ function renderBestPeek() {
   const top = ev.suggestions[0];
   el.hidden = !top || !!ev.final || ev.responses.length < 2;
   if (el.hidden) return;
-  el.innerHTML = `<span><span aria-hidden="true">✨ </span>Best so far: <b>${esc(fmtRange(top.start, top.end))}</b> · ${
+  el.innerHTML = `<span>Best so far: <b>${esc(fmtRange(top.start, top.end))}</b> · ${
     top.count === top.total ? 'everyone can make it' : `${top.count} of ${top.total} can make it`}</span>
     <a href="#best" class="peek-link">All options ↓</a>`;
   if (ev.is_admin) {

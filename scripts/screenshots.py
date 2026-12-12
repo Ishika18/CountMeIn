@@ -116,6 +116,7 @@ def main():
                 page.goto(base + "/")
                 page.fill("input[placeholder^='e.g.']", "Board game night")
                 page.fill("input[placeholder='Alex']", "Alex")
+                page.get_by_text("More options").click()
                 page.fill("#organizer_email", "alex@example.com")
                 page.get_by_role("button", name="2 h", exact=True).click()
                 page.get_by_role("button", name="Next week").click()

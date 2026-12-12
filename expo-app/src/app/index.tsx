@@ -1,11 +1,11 @@
 // Create an event (+ the events you made or answered on this device).
 import type { HostInstance, ScrollViewInstance, TextInputInstance } from 'react-native';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, ScrollView, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import { CalendarSheet } from '@/components/Calendar';
 import { Brand, Screen } from '@/components/Screen';
-import { Button, Card, Chip, Disclosure, Field, H1, H2, Hint, Num, Row, Select, T } from '@/components/ui';
+import { Button, Card, Chip, Disclosure, Field, H1, H2, Hint, Row, Select, T } from '@/components/ui';
 import { api, type EventData } from '@/lib/api';
 import {
   addDays, durLabel, EMAIL_RE, fmtDateIso, hourLabel, iso, parseIso, viewerTz,
@@ -14,17 +14,16 @@ import { isWeb } from '@/lib/platform';
 import { store } from '@/lib/storage';
 import { useTheme } from '@/theme';
 
-const DURATIONS = [30, 60, 90, 120, 180, 240];
-const DUR_CHIP: Record<number, string> = { 30: '30 min', 60: '1 h', 90: '1½ h', 120: '2 h', 180: '3 h', 240: '4 h' };
-const RANGES = [['week', 'Next 7 days'], ['weekend', 'This weekend'], ['nextweek', 'Next week'], ['2weeks', 'Next 2 weeks']] as const;
-const HOURS = [[9, 17, '☀️ Daytime'], [17, 23, '🌙 Evening'], [9, 22, '🕘 Any time']] as const;
-const DEADLINES = [['', 'No deadline'], ['1', 'Tomorrow'], ['2', '2 days'], ['3', '3 days'], ['7', '1 week'], ['custom', 'Pick a time…']] as const;
+const DURATIONS = [30, 60, 120, 180];
+const DUR_CHIP: Record<number, string> = { 30: '30 min', 60: '1 h', 120: '2 h', 180: '3 h' };
+const RANGES = [['week', 'Next 7 days'], ['weekend', 'This weekend'], ['nextweek', 'Next week']] as const;
+const HOURS = [[9, 17, 'Daytime'], [17, 23, 'Evening'], [9, 22, 'Any time']] as const;
+const DEADLINES = [['', 'Never'], ['1', 'Tomorrow'], ['2', 'In 2 days'], ['3', 'In 3 days'], ['7', 'In a week'], ['custom', 'Pick a time…']] as const;
 type RangeKind = (typeof RANGES)[number][0];
 
 function rangeFor(kind: RangeKind, today: Date): [Date, Date] {
   const dow = today.getDay(); // 0 Sun … 6 Sat
   if (kind === 'week') return [today, addDays(today, 6)];
-  if (kind === '2weeks') return [today, addDays(today, 13)];
   if (kind === 'weekend') {
     if (dow === 0) return [today, today];
     if (dow === 6) return [today, addDays(today, 1)];
@@ -50,13 +49,15 @@ export default function CreateScreen() {
   const [organizer, setOrganizer] = useState(() => store.get('gs:lastName') || '');
   const [email, setEmail] = useState(() => store.get('gs:email') || '');
   const [notes, setNotes] = useState('');
-  const [notesOpen, setNotesOpen] = useState(false);
+  // Note, email and deadline sit under "More options"; open it when an email comes back from last time.
+  const [moreOpen, setMoreOpen] = useState(() => !!store.get('gs:email'));
   const [duration, setDuration] = useState(120);
   const [range, setRange] = useState<RangeKind | null>('week');
   const [startDate, setStartDate] = useState(iso(today));
   const [endDate, setEndDate] = useState(iso(addDays(today, 6)));
   const [dayStart, setDayStart] = useState(9);
   const [dayEnd, setDayEnd] = useState(22);
+  const [hoursOpen, setHoursOpen] = useState(false);
   const [dl, setDl] = useState<string>('');
   const [dlDate, setDlDate] = useState(iso(addDays(today, 2)));
   const [dlMin, setDlMin] = useState(18 * 60);
@@ -85,11 +86,12 @@ export default function CreateScreen() {
     return Math.floor(Math.min(+eod, +lastEnd) / 1000);
   }
 
-  const days = Math.round((+parseIso(endDate) - +parseIso(startDate)) / 86400000) + 1;
   const dlTs = deadlineTs();
-  const warn = dayEnd <= dayStart ? '⚠️ “Latest end” needs to be after “Earliest start”.'
-    : duration > (dayEnd - dayStart) * 60 ? `⚠️ A ${durLabel(duration)} event doesn't fit between ${hourLabel(dayStart)} and ${hourLabel(dayEnd)} — make it shorter or widen the hours.`
+  const warn = dayEnd <= dayStart ? '“Latest end” needs to be after “Earliest start”.'
+    : duration > (dayEnd - dayStart) * 60 ? `A ${durLabel(duration)} event doesn't fit between ${hourLabel(dayStart)} and ${hourLabel(dayEnd)}. Make it shorter or widen the hours.`
     : '';
+  const hourPreset = HOURS.some(([a, b]) => dayStart === a && dayEnd === b);
+  const tzCity = viewerTz.split('/').pop()!.replace(/_/g, ' ');
 
   const scrollToField = (key: string) => scroll.current?.scrollTo({ y: Math.max(0, (ys.current[key] ?? 0) - 120), animated: true });
 
@@ -111,10 +113,11 @@ export default function CreateScreen() {
     }
     if (body.organizer_email && !EMAIL_RE.test(body.organizer_email)) {
       setErrors({ email: "That email doesn't look right (or leave it blank)." });
-      emailRef.current?.focus(); scrollToField('email');
+      setMoreOpen(true);
+      setTimeout(() => { emailRef.current?.focus(); scrollToField('email'); }, 50);
       return;
     }
-    if (warn) { setErrors({ form: warn.replace('⚠️ ', '') }); return; }
+    if (warn) { setErrors({ form: warn }); return; }
     setErrors({});
     setBusy(true);
     try {
@@ -127,7 +130,7 @@ export default function CreateScreen() {
       store.set(`gs:seen:${data.id}`, String(Date.now()));
       router.push({ pathname: '/e/[id]', params: { id: data.id } });
       // Coming back to this page should give a fresh form, not the event just made.
-      setTimeout(() => { setTitle(''); setNotes(''); setNotesOpen(false); setBusy(false); }, 400);
+      setTimeout(() => { setTitle(''); setNotes(''); setBusy(false); }, 400);
     } catch (err) {
       setErrors({ form: (err as Error).message });
       setBusy(false);
@@ -139,143 +142,119 @@ export default function CreateScreen() {
   return (
     <Screen ref={scroll}>
       <Brand />
-      <View style={{ marginBottom: 22 }}>
-        <H1>Find a time that works for <T w="extrabold" size={28} color={t.accent}>everyone</T></H1>
-        <T muted size={16}>No accounts, no back-and-forth. Takes about 30 seconds.</T>
+      <View style={{ marginBottom: 20 }}>
+        <H1 style={{ marginBottom: 6 }}>Find a time that works for everyone</H1>
+        <T muted size={15}>Make an event, share the link, pick the time most people can make. No accounts.</T>
         <MineJump onPress={() => scrollToField('mine')} />
-        <Row wrap gap={18} style={{ marginTop: 14, rowGap: 8 }}>
-          {[['Create', 'the event'], ['Share', 'the link'], ['Pick', 'the best time']].map(([b, rest], i) => (
-            <Row key={b}><Num n={i + 1} /><T muted size={14}><T w="semibold" size={14}>{b}</T> {rest}</T></Row>
-          ))}
-        </Row>
       </View>
 
       <Card>
-        {/* Step 1 */}
         <View style={{ paddingBottom: 20 }}>
-          <Row gap={10} style={{ marginBottom: 16 }}><Num n={1} /><H2>What's the plan?</H2></Row>
-          <View onLayout={(e) => (ys.current.title = e.nativeEvent.layout.y + 260)}>
+          <View onLayout={(e) => (ys.current.title = e.nativeEvent.layout.y + 200)}>
             <Field
               ref={titleRef} testID="title" label="Event name" big placeholder="e.g. Dinner at Luca's" maxLength={120}
               autoFocus={isWeb} value={title} error={errors.title} returnKeyType="next"
               onChangeText={(v) => { setTitle(v); if (errors.title) setErrors({}); }}
               onSubmitEditing={() => orgRef.current?.focus()}
-              containerStyle={{ marginBottom: 18 }}
+              containerStyle={{ marginBottom: 16 }}
             />
           </View>
-          <View onLayout={(e) => (ys.current.organizer = e.nativeEvent.layout.y + 260)}>
+          <View onLayout={(e) => (ys.current.organizer = e.nativeEvent.layout.y + 200)}>
             <Field
               ref={orgRef} testID="organizer" label="Your name" placeholder="Alex" maxLength={60} autoCapitalize="words"
-              autoComplete="given-name" textContentType="givenName" value={organizer} error={errors.organizer} returnKeyType="next"
+              autoComplete="given-name" textContentType="givenName" value={organizer} error={errors.organizer} returnKeyType="go"
               onChangeText={(v) => { setOrganizer(v); if (errors.organizer) setErrors({}); }}
-              // Web: Enter creates the event (like a form). Phones: Next goes to the email field.
-              onSubmitEditing={() => (Platform.OS === 'web' ? submit() : emailRef.current?.focus())}
-              containerStyle={{ marginBottom: 18 }}
+              onSubmitEditing={submit}
             />
           </View>
-          <View onLayout={(e) => (ys.current.email = e.nativeEvent.layout.y + 260)}>
-            <Field
-              ref={emailRef} testID="organizer_email" label="Your email" optional placeholder="alex@example.com" maxLength={254}
-              keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" autoCorrect={false}
-              value={email} error={errors.email}
-              hint="We'll email you (and anyone else who adds theirs) a calendar invite when the time is locked in."
-              onChangeText={(v) => { setEmail(v); if (errors.email) setErrors({}); }}
-              returnKeyType="go" onSubmitEditing={submit}
-              containerStyle={{ marginBottom: 10 }}
-            />
-          </View>
-          <Disclosure title="Add a note or location" open={notesOpen} onToggle={() => setNotesOpen(!notesOpen)} testID="notes-toggle">
-            <Field testID="notes" multiline maxLength={1000} placeholder="123 Main St — bring a board game!" value={notes} onChangeText={setNotes} accessibilityLabel="Note or location" />
-          </Disclosure>
         </View>
 
-        {/* Step 2 */}
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, paddingVertical: 20 }}>
-          <Row gap={10} style={{ marginBottom: 16 }}><Num n={2} /><H2>When could it happen?</H2></Row>
-
-          <T w="semibold" size={13} style={{ marginBottom: 8 }}>How long?</T>
-          <Row wrap style={{ marginBottom: 18 }}>
+          <Label>How long?</Label>
+          <Row wrap gap={6} style={{ marginBottom: 18 }}>
             {DURATIONS.map((m) => <Chip key={m} label={DUR_CHIP[m]} pressed={duration === m} onPress={() => setDuration(m)} testID={`dur-${m}`} />)}
             <Select compact label="How long?" placeholder="Other…" value={DURATIONS.includes(duration) ? null : duration}
               active={!DURATIONS.includes(duration)} options={durOptions} onChange={setDuration} testID="dur-other" />
           </Row>
 
-          <T w="semibold" size={13} style={{ marginBottom: 8 }}>Which days?</T>
-          <Row wrap style={{ marginBottom: 10 }}>
+          <Label>Which days?</Label>
+          <Row wrap gap={6} style={{ marginBottom: 18 }}>
             {RANGES.map(([k, label]) => <Chip key={k} label={label} pressed={range === k} onPress={() => pickRange(k)} testID={`range-${k}`} />)}
+            <Chip label={range ? 'Pick dates' : `${fmtDateIso(startDate)} – ${fmtDateIso(endDate)}`} pressed={!range}
+              onPress={() => setCalOpen('range')} testID="pick-dates" />
           </Row>
-          <Pressable
-            testID="pick-dates"
-            accessibilityRole="button"
-            accessibilityLabel={`Dates: ${fmtDateIso(startDate)} to ${fmtDateIso(endDate)}. Change dates`}
-            onPress={() => setCalOpen('range')}
-            style={[{ flexDirection: 'row', gap: 12, marginBottom: 18 }, isWeb && ({ cursor: 'pointer' } as any)]}
-          >
-            {[['From', startDate], ['To', endDate]].map(([l, v]) => (
-              <View key={l} style={{ flex: 1 }}>
-                <Hint style={{ marginBottom: 4 }}>{l}</Hint>
-                <View style={{ borderWidth: 1.5, borderColor: range ? t.lineStrong : t.accent, borderRadius: 10, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center', backgroundColor: t.card }}>
-                  <T>📅 {fmtDateIso(v)}</T>
-                </View>
-              </View>
-            ))}
-          </Pressable>
 
-          <T w="semibold" size={13} style={{ marginBottom: 8 }}>What time of day?</T>
-          <Row wrap style={{ marginBottom: 10 }}>
+          <Label>What time of day?</Label>
+          <Row wrap gap={6}>
             {HOURS.map(([a, b, label]) => (
-              <Chip key={label} label={label} pressed={dayStart === a && dayEnd === b} onPress={() => { setDayStart(a); setDayEnd(b); }} testID={`hours-${a}-${b}`} />
+              <Chip key={label} label={label} pressed={!hoursOpen && dayStart === a && dayEnd === b}
+                onPress={() => { setDayStart(a); setDayEnd(b); setHoursOpen(false); }} testID={`hours-${a}-${b}`} />
             ))}
+            <Chip label="Set hours" pressed={hoursOpen || !hourPreset} onPress={() => setHoursOpen(true)} testID="hours-custom" />
           </Row>
-          <Row gap={12}>
-            <View style={{ flex: 1 }}>
-              <Hint style={{ marginBottom: 4 }}>Earliest start</Hint>
-              <Select label="Earliest start" value={dayStart} onChange={setDayStart} testID="day-start"
-                options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: hourLabel(h) }))} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Hint style={{ marginBottom: 4 }}>Latest end</Hint>
-              <Select label="Latest end" value={dayEnd} onChange={setDayEnd} testID="day-end"
-                options={Array.from({ length: 24 }, (_, h) => ({ value: h + 1, label: hourLabel(h + 1) }))} />
-            </View>
-          </Row>
-        </View>
-
-        {/* Step 3 */}
-        <View style={{ borderTopWidth: 1, borderTopColor: t.line, paddingTop: 20, paddingBottom: 8 }}>
-          <Row gap={10} style={{ marginBottom: 16 }}><Num n={3} /><H2>Reply deadline <T size={18} muted>(optional)</T></H2></Row>
-          <Row wrap style={{ marginBottom: 10 }}>
-            {DEADLINES.map(([k, label]) => <Chip key={k} label={label} pressed={dl === k} onPress={() => setDl(k)} testID={`dl-${k || 'none'}`} />)}
-          </Row>
-          {dl === 'custom' ? (
-            <Row gap={12} style={{ marginBottom: 10 }}>
-              <Pressable style={{ flex: 1 }} onPress={() => setCalOpen('deadline')} accessibilityRole="button" accessibilityLabel={`Replies close on ${fmtDateIso(dlDate)}. Change`}>
-                <View style={{ borderWidth: 1.5, borderColor: t.lineStrong, borderRadius: 10, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center' }}>
-                  <T>📅 {fmtDateIso(dlDate)}</T>
-                </View>
-              </Pressable>
+          {hoursOpen || !hourPreset ? (
+            <Row gap={12} style={{ marginTop: 10 }}>
               <View style={{ flex: 1 }}>
-                <Select label="Replies close at" value={dlMin} onChange={setDlMin} options={halfHours.map((m) => ({ value: m, label: minLabel(m) }))} />
+                <Hint style={{ marginBottom: 4 }}>Earliest start</Hint>
+                <Select label="Earliest start" value={dayStart} onChange={setDayStart} testID="day-start"
+                  options={Array.from({ length: 24 }, (_, h) => ({ value: h, label: hourLabel(h) }))} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Hint style={{ marginBottom: 4 }}>Latest end</Hint>
+                <Select label="Latest end" value={dayEnd} onChange={setDayEnd} testID="day-end"
+                  options={Array.from({ length: 24 }, (_, h) => ({ value: h + 1, label: hourLabel(h + 1) }))} />
               </View>
             </Row>
           ) : null}
-          <Hint>After the deadline, people can't add or change their times. You can extend it later.</Hint>
         </View>
 
-        {/* Summary */}
-        <View style={{ flexDirection: 'row', gap: 10, backgroundColor: t.accentSoft, borderRadius: 12, padding: 14, marginTop: 18, marginBottom: 16 }}>
-          <T>📅</T>
-          <T style={{ flex: 1 }} testID="summary">
-            <T w="bold">{durLabel(duration)}</T> sometime{' '}
-            {startDate === endDate ? <>on <T w="bold">{fmtDateIso(startDate)}</T></> : <>between <T w="bold">{fmtDateIso(startDate)}</T> and <T w="bold">{fmtDateIso(endDate)}</T> ({days} days)</>}
-            , <T w="bold">{`${hourLabel(dayStart)}–${hourLabel(dayEnd)}`.replace(/ /g, '\u00a0').replace('–', '\u2060–\u2060')}</T>
-            {dlTs ? <>. Replies close <T w="bold">{new Date(dlTs * 1000).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</T></> : null}.
-            {warn ? <T w="semibold" color={t.danger}>{'\n'}{warn}</T> : null}
-          </T>
+        <View style={{ borderTopWidth: 1, borderTopColor: t.line, paddingTop: 12 }}>
+          <Disclosure title="More options" open={moreOpen} onToggle={() => setMoreOpen(!moreOpen)} testID="more-toggle"
+            aside={moreOpen ? undefined : 'note, email, deadline'}>
+            <View style={{ gap: 16, paddingTop: 6 }}>
+              <Field testID="notes" label="Note or location" multiline maxLength={1000} placeholder="123 Main St — bring a board game!"
+                value={notes} onChangeText={setNotes} style={{ minHeight: 60 }} />
+              <View onLayout={(e) => (ys.current.email = e.nativeEvent.layout.y + 600)}>
+                <Field
+                  ref={emailRef} testID="organizer_email" label="Your email" placeholder="Get a calendar invite when the time is set" maxLength={254}
+                  keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" autoCorrect={false}
+                  value={email} error={errors.email}
+                  onChangeText={(v) => { setEmail(v); if (errors.email) setErrors({}); }}
+                  returnKeyType="go" onSubmitEditing={submit}
+                />
+              </View>
+              <View>
+                <Label>Replies close</Label>
+                <Row gap={12}>
+                  <View style={{ flex: 1 }}>
+                    <Select label="Replies close" value={dl} onChange={setDl} testID="deadline"
+                      options={DEADLINES.map(([value, label]) => ({ value, label }))} />
+                  </View>
+                  {dl === 'custom' ? (
+                    <View style={{ flex: 1 }}>
+                      <Select label="Replies close at" value={dlMin} onChange={setDlMin} options={halfHours.map((m) => ({ value: m, label: minLabel(m) }))} />
+                    </View>
+                  ) : <View style={{ flex: 1 }} />}
+                </Row>
+                {dl === 'custom' ? (
+                  <Pressable onPress={() => setCalOpen('deadline')} accessibilityRole="button" accessibilityLabel={`Replies close on ${fmtDateIso(dlDate)}. Change`}
+                    style={{ marginTop: 8, borderWidth: 1, borderColor: t.lineStrong, borderRadius: 10, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center' }}>
+                    <T>{fmtDateIso(dlDate)}</T>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </Disclosure>
         </View>
 
-        <Button testID="create" variant="primary" block title={busy ? 'Creating…' : 'Create event & add my times →'} disabled={busy} onPress={submit} />
-        <Hint style={{ textAlign: 'center', marginTop: 14 }}>🌐 Times are in your time zone ({viewerTz}). Friends elsewhere see the same grid.</Hint>
+        <T muted size={14} style={{ marginTop: 16, marginBottom: 12 }} testID="summary">
+          {durLabel(duration)}, {startDate === endDate ? fmtDateIso(startDate) : `${fmtDateIso(startDate)} – ${fmtDateIso(endDate)}`},{' '}
+          {`${hourLabel(dayStart)}–${hourLabel(dayEnd)}`.replace(/ /g, '\u00a0').replace('–', '\u2060–\u2060')} {tzCity} time
+          {dlTs ? `. Replies close ${new Date(dlTs * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}.
+          {warn ? <T w="semibold" size={14} color={t.danger}>{'\n'}{warn}</T> : null}
+        </T>
+
+        <Button testID="create" variant="primary" block title={busy ? 'Creating…' : 'Create event'} disabled={busy} onPress={submit} />
         {errors.form ? <T color={t.danger} size={14} style={{ textAlign: 'center', marginTop: 10 }} testID="form-error" accessibilityLiveRegion="polite">{errors.form}</T> : null}
       </Card>
 
@@ -295,6 +274,10 @@ export default function CreateScreen() {
       />
     </Screen>
   );
+}
+
+function Label({ children }: { children: ReactNode }) {
+  return <T w="semibold" size={13} style={{ marginBottom: 8 }}>{children}</T>;
 }
 
 // ------------------------------------------------------------------ your events
@@ -347,7 +330,7 @@ function MineJump({ onPress }: { onPress: () => void }) {
   if (!list.length) return null;
   return (
     <Pressable onPress={onPress} accessibilityRole="link" style={{ marginTop: 8 }}>
-      <T muted size={14}>Looking for an event you already made? <T w="bold" size={14} color={t.accent}>Your events ({list.length}) ↓</T></T>
+      <T w="semibold" size={14} color={t.accent}>Your events ({list.length}) ↓</T>
     </Pressable>
   );
 }
@@ -357,19 +340,18 @@ function MyEvents() {
   const list = useMine();
   if (!list.length) return null;
   const when = (e: Mine) => e.final
-    ? '✅ ' + new Intl.DateTimeFormat(undefined, { timeZone: e.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(e.final.start * 1000))
+    ? 'Set: ' + new Intl.DateTimeFormat(undefined, { timeZone: e.tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(e.final.start * 1000))
     : `${fmtDateIso(e.first)}${e.last !== e.first ? ` – ${fmtDateIso(e.last)}` : ''} · ${e.n} ${e.n === 1 ? 'reply' : 'replies'}`;
   return (
     <Card testID="mine">
       <H2>Your events</H2>
-      <Hint>Events you made or replied to on this {isWeb ? 'browser' : 'phone'}.</Hint>
       <View style={{ gap: 8, marginTop: 12 }}>
         {list.map((e) => (
           <Pressable
             key={e.id}
             accessibilityRole="link"
             onPress={() => router.push({ pathname: '/e/[id]', params: { id: e.id } })}
-            style={({ hovered }: any) => [{ borderWidth: 1.5, borderColor: hovered ? t.accent : t.line, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, opacity: e.past ? 0.6 : 1 }, isWeb && ({ cursor: 'pointer' } as any)]}
+            style={({ hovered }: any) => [{ borderWidth: 1, borderColor: hovered ? t.accent : t.line, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, opacity: e.past ? 0.6 : 1 }, isWeb && ({ cursor: 'pointer' } as any)]}
           >
             <Row style={{ justifyContent: 'space-between' }}>
               <T w="bold" numberOfLines={1} style={{ flex: 1 }}>{e.title}</T>

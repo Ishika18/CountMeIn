@@ -47,7 +47,7 @@
         </button>
       </div>
       <details class="admin" id="admin-box" hidden>
-        <summary><i class="e">⚙️</i>Organizer settings</summary>
+        <summary>Organizer settings</summary>
         <div class="admin-section">
           <span class="label">Event name &amp; note</span>
           <input id="edit-title" maxlength="120" aria-label="Event name">
@@ -56,7 +56,6 @@
         </div>
         <div class="admin-section">
           <span class="label">Response deadline</span>
-          <p>After the deadline nobody can add or change times. You still pick the final time.</p>
           <div class="deadline-edit" id="deadline-quick">
             <span class="hint">Close replies in</span>
             <button class="btn small" data-days="1">Tomorrow</button>
@@ -72,7 +71,7 @@
         </div>
         <div class="admin-section">
           <span class="label">Your private organizer link</span>
-          <p>Open this on another device to manage the event from there. Don't share it.</p>
+          <p>To manage the event from another device. Keep it to yourself.</p>
           <div class="share">
             <input id="admin-link" readonly onclick="this.select()" aria-label="Your private organizer link">
             <button class="btn small" id="copy-admin">Copy</button>
@@ -83,7 +82,6 @@
 
     <!-- Final time -->
     <section class="card final" id="final" hidden>
-      <span class="confetti" aria-hidden="true">🎉</span>
       <div class="kicker">It's happening</div>
       <div class="when" id="final-when"></div>
       <div class="status" id="final-who"></div>
@@ -91,11 +89,11 @@
         <a class="btn good" id="cal-google" target="_blank" rel="noopener">Add to Google Calendar</a>
         <a class="btn" id="cal-outlook" target="_blank" rel="noopener">Outlook</a>
         <a class="btn" id="cal-ics">Apple / .ics</a>
-        <button class="btn" id="share-final" hidden>📣 Tell the group</button>
+        <button class="btn" id="share-final" hidden>Tell the group</button>
         <button class="btn link" id="unlock" hidden>Change time</button>
       </div>
       <p class="email-note" id="email-note" hidden></p>
-      <p class="email-note" id="final-closed">🔒 Replies are closed now that the time is locked in.</p>
+      <p class="email-note" id="final-closed">Replies are closed now that the time is locked in.</p>
     </section>
 
     <div class="cols" id="cols">
@@ -111,19 +109,18 @@
         <div class="closed-note" id="closed-note" hidden></div>
         <div id="edit-area">
           <ol class="steps">
-            <li id="step-name" class="top"><span class="num">1</span><div style="flex:1"><div class="name-row">
+            <li id="step-name" class="top"><div style="flex:1"><div class="name-row">
               <input id="name" placeholder="Your name" maxlength="60" autocomplete="given-name" autocapitalize="words" aria-label="Your name">
+              <input id="email" type="email" placeholder="Email (optional)" maxlength="254" autocomplete="email" inputmode="email" aria-label="Your email (optional)" aria-describedby="email-hint" title="Get a calendar invite when the time is locked in. Nobody else sees it.">
             </div>
-            <div class="email-row">
-              <input id="email" type="email" placeholder="Email (optional)" maxlength="254" autocomplete="email" inputmode="email" aria-label="Your email (optional)" aria-describedby="email-hint">
-              <p class="hint" id="email-hint">Get an email with a calendar invite when the time is locked in. It's private: nobody else sees it.</p>
-            </div></div></li>
-            <li id="step-drag" class="top"><span class="num">2</span><div class="step-body">
+            <p class="sr-only" id="email-hint">Get a calendar invite when the time is locked in. Nobody else sees it.</p>
+            </div></li>
+            <li id="step-drag" class="top"><div class="step-body">
               <div class="quick-entry" id="quick-entry">
-              <span id="quick-lead">Type when you're free, or drag over the times on the grid (tap a day for all of it):</span>
+              <span id="quick-lead" class="sr-only">Type when you're free, or drag on the grid</span>
               <div class="quick">
-                <textarea id="quick-text" rows="2" maxlength="400" placeholder="e.g. Thursday and Monday evenings, Saturday after 2pm" aria-label="Type when you're free" aria-describedby="quick-hint"></textarea>
-                <p class="hint quick-hint" id="quick-hint">Write it like a text: “weekdays after 6 except Friday”, “every other Monday evening”, “not next week”, “Sat 10–2”.</p>
+                <textarea id="quick-text" rows="1" maxlength="400" placeholder="Type when you're free, e.g. weekdays after 6, Sat 10–2" aria-label="Type when you're free" aria-describedby="quick-hint"></textarea>
+                <p class="sr-only" id="quick-hint">Write it like a text: “weekdays after 6 except Friday”, “every other Monday evening”, “not next week”, “Sat 10–2”.</p>
                 <div class="quick-out" id="quick-out" hidden aria-live="polite">
                   <div class="qchips" id="quick-chips"></div>
                   <div class="quick-note" id="quick-note"></div>
@@ -149,15 +146,11 @@
           <div id="my-grid-wrap">
             <div class="grid-scroll"><table class="grid edit" id="my-grid"></table></div>
             <p class="more-days">Scroll sideways for more days →</p>
-            <div class="legend">
-              <span><span class="sw" style="background:var(--good-cell)"></span> Free</span>
-              <span><span class="sw" style="background:var(--cell)"></span> Not free</span>
-              <span><span class="sw" style="background:var(--cell-past)"></span> Past</span>
-            </div>
+            <p class="legend">Drag over the times you're free, or tap a day for all of it.</p>
           </div>
           <!-- Step 3 comes after the grid it saves -->
           <ol class="steps">
-            <li id="step-save"><span class="num">3</span><span class="save-wrap"><button class="btn primary" id="save">Save my times</button></span></li>
+            <li id="step-save"><span class="save-wrap"><button class="btn primary" id="save">Save my times</button></span></li>
           </ol>
           <div class="status status-line" id="save-status"></div>
         </div>
@@ -172,9 +165,7 @@
           </div>
         </div>
         <div class="group-empty" id="group-empty" hidden>
-          <span class="icon" aria-hidden="true">👥</span>
-          <b>Everyone's free times will show up here</b>
-          <span class="hint">As people reply, a heatmap shows when most of the group is free.</span>
+          <span class="hint">Everyone's free times will show up here.</span>
           <button class="btn primary small" id="group-empty-copy" hidden>Copy invite link</button>
         </div>
         <div id="group-body">
@@ -185,7 +176,7 @@
           <span>Fewer <span class="ramp"></span> More</span>
           <span><span class="sw" style="background:var(--good-cell)"></span> Everyone</span>
         </div>
-        <div class="cell-info" id="cell-info"><i class="e">👆</i>Hover or tap a time to see who's free.</div>
+        <div class="cell-info" id="cell-info">Hover or tap a time to see who's free.</div>
         </div>
       </section>
     </div>
@@ -193,7 +184,7 @@
     <!-- Best times -->
     <section class="card" id="best">
       <div class="best-head">
-        <h2><i class="e">✨</i>Best times</h2>
+        <h2>Best times</h2>
       </div>
       <p class="hint" id="best-hint"></p>
       <ul class="sugg" id="suggestions"></ul>

@@ -125,11 +125,11 @@ def run(browser, base, tmp):
     org.get_by_test_id("create").click()
     soft("missing name is called out", lambda: expect(org.get_by_text("Add your name so friends know who invited them.")).to_be_visible())
     org.get_by_test_id("organizer").fill("Alex")
+    org.get_by_test_id("more-toggle").click()
     org.get_by_test_id("organizer_email").fill("alex@")
     org.get_by_test_id("create").click()
     soft("bad email is called out", lambda: expect(org.get_by_text("That email doesn't look right (or leave it blank).")).to_be_visible())
     org.get_by_test_id("organizer_email").fill("alex@example.com")
-    org.get_by_test_id("notes-toggle").click()
     org.get_by_test_id("notes").fill("At Sam's place — bring snacks")
     org.get_by_test_id("range-nextweek").click()
     org.get_by_test_id("hours-17-23").click()
@@ -166,7 +166,7 @@ def run(browser, base, tmp):
     org.get_by_test_id("save").click()
     soft("organizer's first save points to sharing the link",
          lambda: expect(org.get_by_test_id("toast")).to_contain_text("send the invite link"))
-    soft("organizer appears in everyone's availability", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("1 person has replied"))
+    soft("organizer appears in everyone's availability", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("1 reply"))
 
     # Drag on the grid to add a block (mouse)
     cells = org.get_by_test_id("my-grid-cells")
@@ -236,7 +236,7 @@ def run(browser, base, tmp):
     # ------------------------------------------------------------ organizer: live update, lock in
     org.wait_for_timeout(200)
     org.reload()
-    soft("organizer sees 3 replies", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("3 people have replied"))
+    soft("organizer sees 3 replies", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("3 replies"))
     soft("best times are ranked", lambda: expect(org.get_by_test_id("sugg-0")).to_be_visible())
     # tap a heatmap cell → who's free
     org.get_by_test_id("group-grid-cells").scroll_into_view_if_needed()
@@ -245,7 +245,7 @@ def run(browser, base, tmp):
     soft("tapping the heatmap says who's free", lambda: expect(org.get_by_test_id("cell-info")).to_contain_text("free"))
     # focus one person
     org.get_by_role("button", name=re.compile(r"^Sam")).first.click()
-    soft("tapping a name shows just their times", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("Showing only Sam"))
+    soft("tapping a name shows just their times", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("Only Sam"))
     org.get_by_role("button", name=re.compile(r"^Sam")).first.click()
     shot(org, "06-organizer-ranked")
     org.get_by_test_id("peek-lock").click()
@@ -282,7 +282,7 @@ def run(browser, base, tmp):
     org.get_by_test_id("deadline-clear").click()
     soft("reopen replies works", lambda: expect(org.get_by_test_id("closed-note")).to_have_count(0))
     org.get_by_role("button", name="Remove Jordan's reply").click()
-    soft("organizer can remove a reply", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("2 people have replied"))
+    soft("organizer can remove a reply", lambda: expect(org.get_by_test_id("resp-count")).to_contain_text("2 replies"))
     shot(org, "09-organizer-settings")
 
     # ------------------------------------------------------------ home page remembers your events

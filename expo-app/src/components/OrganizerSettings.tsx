@@ -70,7 +70,7 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
   const section = { borderTopWidth: 1, borderTopColor: t.line, paddingTop: 14, marginTop: 14 };
   return (
     <View style={{ marginTop: 14 }}>
-      <Disclosure title="Organizer settings" icon="⚙️" open={open} onToggle={() => setOpen(!open)} testID="admin-toggle">
+      <Disclosure title="Organizer settings" muted open={open} onToggle={() => setOpen(!open)} testID="admin-toggle">
         <View style={section}>
           <T w="semibold" size={13} style={{ marginBottom: 8 }}>Event name & note</T>
           <Field value={title} onChangeText={setTitle} maxLength={120} accessibilityLabel="Event name" testID="edit-title" />
@@ -80,7 +80,6 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
         {!ev.final ? (
           <View style={section}>
             <T w="semibold" size={13}>Response deadline</T>
-            <Hint style={{ marginBottom: 8 }}>After the deadline nobody can add or change times. You still pick the final time.</Hint>
             {quick.length ? (
               <Row wrap style={{ marginBottom: 8 }}>
                 <Hint>Close replies in</Hint>
@@ -105,9 +104,9 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
         ) : null}
         <View style={section}>
           <T w="semibold" size={13}>Your private organizer link</T>
-          <Hint style={{ marginBottom: 8 }}>Open this on another device to manage the event from there. Don't share it.</Hint>
+          <Hint style={{ marginBottom: 8 }}>To manage the event from another device. Keep it to yourself.</Hint>
           <Row>
-            <View style={{ flex: 1, borderWidth: 1.5, borderColor: t.lineStrong, backgroundColor: t.cell, borderRadius: 10, paddingHorizontal: 12, minHeight: 40, justifyContent: 'center' }}>
+            <View style={{ flex: 1, borderWidth: 1, borderColor: t.lineStrong, backgroundColor: t.cell, borderRadius: 10, paddingHorizontal: 12, minHeight: 40, justifyContent: 'center' }}>
               <T muted size={13} numberOfLines={1} selectable>{adminLink}</T>
             </View>
             <Button small title="Copy" onPress={() => copyText(adminLink).then((ok) => toast(ok ? '🔑 Organizer link copied — keep it private' : adminLink))} />

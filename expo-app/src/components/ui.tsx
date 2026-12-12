@@ -28,12 +28,12 @@ export function T({ w = 'regular', size, color, muted, style, ...rest }: TextPro
   );
 }
 
-export const H1 = (p: TextProps) => <T w="extrabold" size={28} accessibilityRole="header" {...p} style={[{ letterSpacing: -0.6, lineHeight: 33 }, p.style]} />;
+export const H1 = (p: TextProps) => <T w="bold" size={26} accessibilityRole="header" {...p} style={[{ letterSpacing: -0.5, lineHeight: 32 }, p.style]} />;
 export const H2 = (p: TextProps) => <T w="bold" size={18} accessibilityRole="header" {...p} style={[{ letterSpacing: -0.2, lineHeight: 24 }, p.style]} />;
 export const Hint = (p: TextProps & { size?: number }) => <T muted size={p.size ?? 13} {...p} />;
 export const Kicker = ({ color, ...p }: TextProps & { color?: string }) => {
   const t = useTheme();
-  return <T w="extrabold" size={12} color={color ?? t.accent} {...p} style={[{ textTransform: 'uppercase', letterSpacing: 1, marginBottom: 6 }, p.style]} />;
+  return <T w="semibold" size={13} color={color ?? t.muted} {...p} style={[{ marginBottom: 4 }, p.style]} />;
 };
 
 // ------------------------------------------------------------------ layout
@@ -44,8 +44,7 @@ export function Card({ style, children, ...rest }: { style?: StyleProp<ViewStyle
     <View
       {...rest}
       style={[{
-        backgroundColor: t.card, borderColor: t.line, borderWidth: 1, borderRadius: 18, padding: 20, marginBottom: 16,
-        shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 16, shadowOffset: { width: 0, height: 6 }, elevation: 1,
+        backgroundColor: t.card, borderColor: t.line, borderWidth: 1, borderRadius: 16, padding: 20, marginBottom: 16,
       }, style]}
     >
       {children}
@@ -112,13 +111,12 @@ export const Button = forwardRef<HostInstance, BtnProps>(function Button(
         {
           flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8,
           backgroundColor: v.bg, borderColor: hovered && variant === 'default' && !off ? t.muted : v.border,
-          borderWidth: variant === 'link' ? 0 : 1.5,
-          paddingVertical: block ? 14 : small ? 7 : 10, paddingHorizontal: variant === 'link' ? 6 : small ? 12 : 18,
-          borderRadius: block ? 14 : small ? 10 : 12, minHeight: small && web ? 36 : 44,
+          borderWidth: variant === 'link' ? 0 : 1,
+          paddingVertical: block ? 13 : small ? 7 : 10, paddingHorizontal: variant === 'link' ? 6 : small ? 12 : 18,
+          borderRadius: small ? 10 : 12, minHeight: small && web ? 36 : 44,
           opacity: off ? 0.5 : pressed ? 0.85 : 1,
           transform: [{ translateY: pressed && !off ? 1 : 0 }],
         },
-        variant === 'primary' && !off && { shadowColor: t.accent, shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
         block && { alignSelf: 'stretch' },
         web && ({ cursor: off ? 'default' : 'pointer', userSelect: 'none' } as any),
         style,
@@ -142,23 +140,18 @@ export function Chip({ label, pressed, onPress, testID }: { label: string; press
       accessibilityRole="button"
       {...pressedProps(!!pressed)}
       style={({ hovered }: any) => [{
-        paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1.5, minHeight: web ? 38 : 44, justifyContent: 'center',
+        paddingVertical: 6, paddingHorizontal: 13, borderRadius: 999, borderWidth: 1, minHeight: web ? 34 : 40, justifyContent: 'center',
         borderColor: pressed || hovered ? t.accent : t.lineStrong, backgroundColor: pressed ? t.accent : t.card,
       }, web && ({ cursor: 'pointer', userSelect: 'none' } as any)]}
     >
-      <T w="semibold" size={14} color={pressed ? t.accentText : t.text} style={{ lineHeight: 18 }}>{label}</T>
+      <T w="medium" size={14} color={pressed ? t.accentText : t.text} style={{ lineHeight: 18 }}>{label}</T>
     </Pressable>
   );
 }
 
-export function Pill({ icon, text }: { icon: string; text: string }) {
-  const t = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: t.cell, borderColor: t.line, borderWidth: 1, borderRadius: 999, paddingVertical: 4, paddingHorizontal: 11 }}>
-      <T size={13}>{icon}</T>
-      <T w="semibold" size={13} muted>{text}</T>
-    </View>
-  );
+/** A quiet line of facts: "By Alex · 2 h · Vancouver time". */
+export function Meta({ items }: { items: string[] }) {
+  return <T muted size={14}>{items.filter(Boolean).join('  ·  ')}</T>;
 }
 
 // ------------------------------------------------------------------ inputs
@@ -190,13 +183,13 @@ export const Field = forwardRef<TextInputInstance, FieldProps>(function Field({ 
         onFocus={(e) => { setFocus(true); rest.onFocus?.(e); }}
         onBlur={(e) => { setFocus(false); rest.onBlur?.(e); }}
         style={[{
-          fontFamily: big ? font.semibold : font.regular, fontSize: big ? 17 : 15, color: t.text,
-          backgroundColor: t.card, borderWidth: 1.5, borderRadius: 10,
+          fontFamily: big ? font.semibold : font.regular, fontSize: big ? 16 : 15, color: t.text,
+          backgroundColor: t.card, borderWidth: 1, borderRadius: 10,
           borderColor: error ? t.danger : focus ? t.accent : t.lineStrong,
           paddingHorizontal: big ? 14 : 12, paddingVertical: big ? 12 : 10, minHeight: 44,
         },
         rest.multiline && { minHeight: 72, textAlignVertical: 'top' },
-        web && ({ outlineStyle: 'none', boxShadow: focus ? `0 0 0 4px ${mix(t.accent, t.card, 0.82)}` : 'none' } as any),
+        web && ({ outlineStyle: 'none', boxShadow: focus ? `0 0 0 3px ${mix(t.accent, t.card, 0.82)}` : 'none' } as any),
         style]}
       />
       {hint ? <Hint style={{ marginTop: 6 }}>{hint}</Hint> : null}
@@ -224,11 +217,11 @@ export function Select<V extends string | number>({ value, options, onChange, la
         onPress={() => setOpen(true)}
         style={[{
           flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
-          borderWidth: 1.5, borderColor: active ? t.accent : t.lineStrong, borderRadius: compact ? 999 : 10,
-          paddingHorizontal: compact ? 14 : 12, paddingVertical: compact ? 8 : 10, minHeight: compact ? 38 : 44, backgroundColor: t.card,
+          borderWidth: 1, borderColor: active ? t.accent : t.lineStrong, borderRadius: compact ? 999 : 10,
+          paddingHorizontal: compact ? 13 : 12, paddingVertical: compact ? 6 : 10, minHeight: compact ? (web ? 34 : 40) : 44, backgroundColor: t.card,
         }, web && ({ cursor: 'pointer' } as any)]}
       >
-        <T w={compact ? 'semibold' : 'regular'} size={compact ? 14 : 15} color={active ? t.accent : current || compact ? t.text : t.placeholder} numberOfLines={1}>
+        <T w={compact ? 'medium' : 'regular'} size={compact ? 14 : 15} color={active ? t.accent : current || compact ? t.text : t.placeholder} numberOfLines={1}>
           {current?.label ?? placeholder ?? 'Choose…'}
         </T>
         <T muted size={11}>▼</T>
@@ -268,15 +261,18 @@ export function Select<V extends string | number>({ value, options, onChange, la
 }
 
 /** A section that opens and closes ("Add a note", "Organizer settings"). */
-export function Disclosure({ title, icon, open, onToggle, children, testID }: { title: string; icon?: string; open: boolean; onToggle: () => void; children: React.ReactNode; testID?: string }) {
+export function Disclosure({ title, icon, aside, open, onToggle, children, testID, muted }: {
+  title: string; icon?: string; aside?: string; open: boolean; onToggle: () => void; children: React.ReactNode; testID?: string; muted?: boolean;
+}) {
   const t = useTheme();
   return (
     <View>
       <Pressable testID={testID} onPress={onToggle} accessibilityRole="button" accessibilityState={{ expanded: open }} aria-expanded={open}
         style={[{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 }, web && ({ cursor: 'pointer' } as any)]}>
-        <T size={11} color={t.accent} style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>▶</T>
+        <T size={10} color={muted ? t.muted : t.accent} style={{ transform: [{ rotate: open ? '90deg' : '0deg' }] }}>▶</T>
         {icon ? <T>{icon}</T> : null}
-        <T w="semibold" size={14} color={t.accent}>{title}</T>
+        <T w="semibold" size={14} color={muted ? t.muted : t.accent} style={{ flexShrink: 0 }}>{title}</T>
+        {aside ? <Hint style={{ flexShrink: 1, flex: 1 }} numberOfLines={1}>{aside}</Hint> : null}
       </Pressable>
       {open ? children : null}
     </View>

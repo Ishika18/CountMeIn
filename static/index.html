@@ -20,20 +20,13 @@
   </a>
 
   <header class="hero">
-    <h1>Find a time that works for <span class="hl">everyone</span></h1>
-    <p class="sub">No accounts, no back-and-forth. Takes about 30 seconds.</p>
-    <p class="mine-jump" id="mine-jump" hidden><a href="#mine">Looking for an event you already made? <b id="mine-count"></b> ↓</a></p>
-    <ol class="how">
-      <li><span class="num">1</span><b>Create</b> the event</li>
-      <li><span class="num">2</span><b>Share</b> the link</li>
-      <li><span class="num">3</span><b>Pick</b> the best time</li>
-    </ol>
+    <h1>Find a time that works for everyone</h1>
+    <p class="sub">Make an event, share the link, pick the time most people can make. No accounts.</p>
+    <p class="mine-jump" id="mine-jump" hidden><a href="#mine"><b id="mine-count"></b> ↓</a></p>
   </header>
 
   <form id="create" class="card" novalidate>
-    <!-- Step 1 -->
     <section class="step">
-      <div class="step-head"><span class="num">1</span><h2>What's the plan?</h2></div>
       <div class="field">
         <label for="title">Event name</label>
         <input id="title" class="big" placeholder="e.g. Dinner at Luca's" maxlength="120" required autofocus aria-describedby="title-err">
@@ -44,31 +37,17 @@
         <input id="organizer" placeholder="Alex" maxlength="60" required autocomplete="given-name" autocapitalize="words" aria-describedby="organizer-err">
         <p class="field-err" id="organizer-err" aria-live="polite"></p>
       </div>
-      <div class="field">
-        <label for="organizer_email">Your email <span class="opt-label">(optional)</span></label>
-        <input id="organizer_email" type="email" placeholder="alex@example.com" maxlength="254" autocomplete="email" inputmode="email" aria-describedby="organizer_email-err organizer_email-hint">
-        <p class="hint" id="organizer_email-hint">We'll email you (and anyone else who adds theirs) a calendar invite when the time is locked in.</p>
-        <p class="field-err" id="organizer_email-err" aria-live="polite"></p>
-      </div>
-      <details class="more" id="notes-box">
-        <summary>Add a note or location</summary>
-        <textarea id="notes" maxlength="1000" placeholder="123 Main St — bring a board game!"></textarea>
-      </details>
     </section>
 
-    <!-- Step 2 -->
     <section class="step">
-      <div class="step-head"><span class="num">2</span><h2>When could it happen?</h2></div>
 
       <div class="field">
         <span class="label">How long?</span>
         <div class="chips" id="dur-chips">
           <button type="button" class="chip-btn" data-min="30">30 min</button>
           <button type="button" class="chip-btn" data-min="60">1 h</button>
-          <button type="button" class="chip-btn" data-min="90">1½ h</button>
           <button type="button" class="chip-btn" data-min="120">2 h</button>
           <button type="button" class="chip-btn" data-min="180">3 h</button>
-          <button type="button" class="chip-btn" data-min="240">4 h</button>
           <select id="duration" aria-label="Other duration"></select>
         </div>
       </div>
@@ -79,9 +58,9 @@
           <button type="button" class="chip-btn" data-range="week">Next 7 days</button>
           <button type="button" class="chip-btn" data-range="weekend">This weekend</button>
           <button type="button" class="chip-btn" data-range="nextweek">Next week</button>
-          <button type="button" class="chip-btn" data-range="2weeks">Next 2 weeks</button>
+          <button type="button" class="chip-btn" data-range="custom">Pick dates</button>
         </div>
-        <div class="row custom">
+        <div class="row custom" id="date-custom" hidden>
           <div>
             <label for="start_date" class="hint">From</label>
             <input id="start_date" type="date" required>
@@ -96,11 +75,12 @@
       <div class="field">
         <span class="label">What time of day?</span>
         <div class="chips" id="time-chips">
-          <button type="button" class="chip-btn" data-hours="9-17">☀️ Daytime</button>
-          <button type="button" class="chip-btn" data-hours="17-23">🌙 Evening</button>
-          <button type="button" class="chip-btn" data-hours="9-22">🕘 Any time</button>
+          <button type="button" class="chip-btn" data-hours="9-17">Daytime</button>
+          <button type="button" class="chip-btn" data-hours="17-23">Evening</button>
+          <button type="button" class="chip-btn" data-hours="9-22">Any time</button>
+          <button type="button" class="chip-btn" data-hours="custom">Set hours</button>
         </div>
-        <div class="row custom">
+        <div class="row custom" id="time-custom" hidden>
           <div>
             <label for="day_start" class="hint">Earliest start</label>
             <select id="day_start"></select>
@@ -113,30 +93,40 @@
       </div>
     </section>
 
-    <!-- Step 3 -->
-    <section class="step">
-      <div class="step-head"><span class="num">3</span><h2>Reply deadline <span class="opt-label">(optional)</span></h2></div>
-      <div class="chips" id="dl-chips">
-        <button type="button" class="chip-btn" data-dl="" aria-pressed="true">No deadline</button>
-        <button type="button" class="chip-btn" data-dl="1">Tomorrow</button>
-        <button type="button" class="chip-btn" data-dl="2">2 days</button>
-        <button type="button" class="chip-btn" data-dl="3">3 days</button>
-        <button type="button" class="chip-btn" data-dl="7">1 week</button>
-        <button type="button" class="chip-btn" data-dl="custom">Pick a time…</button>
+    <details class="more" id="more-box">
+      <summary>More options <span class="hint">note, email, deadline</span></summary>
+      <div class="field">
+        <label for="notes">Note or location</label>
+        <textarea id="notes" maxlength="1000" rows="2" placeholder="123 Main St — bring a board game!"></textarea>
       </div>
-      <input id="respond_by" type="datetime-local" hidden aria-label="Responses close at">
-      <p class="hint">After the deadline, people can't add or change their times. You can extend it later.</p>
-    </section>
+      <div class="field">
+        <label for="organizer_email">Your email</label>
+        <input id="organizer_email" type="email" placeholder="Get a calendar invite when the time is set" maxlength="254" autocomplete="email" inputmode="email" aria-describedby="organizer_email-err">
+        <p class="field-err" id="organizer_email-err" aria-live="polite"></p>
+      </div>
+      <div class="field">
+        <label for="dl-select">Replies close</label>
+        <div class="row">
+          <select id="dl-select">
+            <option value="">Never</option>
+            <option value="1">Tomorrow</option>
+            <option value="2">In 2 days</option>
+            <option value="3">In 3 days</option>
+            <option value="7">In a week</option>
+            <option value="custom">Pick a time…</option>
+          </select>
+          <input id="respond_by" type="datetime-local" hidden aria-label="Responses close at">
+        </div>
+      </div>
+    </details>
 
-    <div class="summary" id="summary"></div>
-    <button class="btn primary block" type="submit" id="submit">Create event &amp; add my times →</button>
-    <p class="hint tzline" id="tzline"></p>
+    <p class="summary" id="summary"></p>
+    <button class="btn primary block" type="submit" id="submit">Create event</button>
     <p class="error" id="err"></p>
   </form>
 
   <section class="card mine" id="mine" hidden>
     <h2>Your events</h2>
-    <p class="hint">Events you made or replied to in this browser.</p>
     <ul class="mine-list" id="mine-list"></ul>
   </section>
 </main>
@@ -144,7 +134,6 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-$('tzline').textContent = `🌐 Times are in your time zone (${tz}). Friends elsewhere see the same grid.`;
 
 // ---- options
 const durLabel = (m) => { const h = Math.floor(m / 60), r = m % 60; return h ? `${h} h${r ? ' 30 min' : ''}` : '30 min'; };
@@ -201,6 +190,12 @@ function limitEnd(endChanged) {
   }
 }
 function setRange(kind) {
+  if (kind === 'custom') {
+    $('date-custom').hidden = false;
+    press($('date-chips'), $('date-chips').querySelector('[data-range="custom"]'));
+    $('start_date').focus();
+    return;
+  }
   const [a, b] = rangeFor(kind);
   $('start_date').value = iso(a);
   $('end_date').value = iso(b);
@@ -214,28 +209,34 @@ for (const id of ['start_date', 'end_date']) {
   $(id).addEventListener('change', () => {
     if ($('end_date').value < $('start_date').value) $('end_date').value = $('start_date').value;
     limitEnd(id === 'end_date');
-    press($('date-chips'), null);
+    press($('date-chips'), $('date-chips').querySelector('[data-range="custom"]'));
     summarize();
   });
 }
 
 function setHours(a, b) {
   $('day_start').value = a; $('day_end').value = b;
-  press($('time-chips'), $('time-chips').querySelector(`[data-hours="${a}-${b}"]`));
+  const preset = $('time-chips').querySelector(`[data-hours="${a}-${b}"]`);
+  press($('time-chips'), preset || $('time-chips').querySelector('[data-hours="custom"]'));
   summarize();
 }
 $('time-chips').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-hours]');
-  if (btn) { const [a, b] = btn.dataset.hours.split('-').map(Number); setHours(a, b); }
+  if (!btn) return;
+  if (btn.dataset.hours === 'custom') {
+    $('time-custom').hidden = false;
+    press($('time-chips'), btn);
+    $('day_start').focus();
+    return;
+  }
+  const [a, b] = btn.dataset.hours.split('-').map(Number);
+  setHours(a, b);
 });
 for (const id of ['day_start', 'day_end']) $(id).addEventListener('change', () => setHours(+$('day_start').value, +$('day_end').value));
 
 let deadlineDays = '';
-$('dl-chips').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-dl]');
-  if (!b) return;
-  deadlineDays = b.dataset.dl;
-  press($('dl-chips'), b);
+$('dl-select').addEventListener('change', () => {
+  deadlineDays = $('dl-select').value;
   $('respond_by').hidden = deadlineDays !== 'custom';
   if (deadlineDays === 'custom') {
     if (!$('respond_by').value) $('respond_by').value = `${iso(addDays(today, 2))}T18:00`;
@@ -260,19 +261,19 @@ function deadlineTs() {
 
 // ---- live summary
 const fmtDate = (s) => new Date(`${s}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const tzCity = tz.split('/').pop().replace(/_/g, ' ');
 function summarize() {
   const a = $('start_date').value, b = $('end_date').value;
   const ds = +$('day_start').value, de = +$('day_end').value;
   if (!a || !b) return ($('summary').hidden = true);
   $('summary').hidden = false;
-  const days = Math.round((new Date(b) - new Date(a)) / 86400000) + 1;
   const dl = deadlineTs();
-  $('summary').innerHTML = `<span>📅</span><span><b>${durLabel(duration)}</b> sometime ${
-    a === b ? `on <b>${fmtDate(a)}</b>` : `between <b>${fmtDate(a)}</b> and <b>${fmtDate(b)}</b> (${days} days)`
-  }, <b>${hourLabel(ds)}–${hourLabel(de)}</b>${dl ? `. Replies close <b>${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}</b>` : ''}.${
-    de <= ds ? `<span class="sum-warn">⚠️ “Latest end” needs to be after “Earliest start”.</span>`
-    : duration > (de - ds) * 60 ? `<span class="sum-warn">⚠️ A ${durLabel(duration)} event doesn't fit between ${hourLabel(ds)} and ${hourLabel(de)} — make it shorter or widen the hours.</span>` : ''
-  }</span>`;
+  $('summary').innerHTML = `${durLabel(duration)}, ${
+    a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`
+  }, ${hourLabel(ds)}–${hourLabel(de)} ${tzCity} time${dl ? `. Replies close ${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}.${
+    de <= ds ? `<span class="sum-warn">“Latest end” needs to be after “Earliest start”.</span>`
+    : duration > (de - ds) * 60 ? `<span class="sum-warn">A ${durLabel(duration)} event doesn't fit between ${hourLabel(ds)} and ${hourLabel(de)}. Make it shorter or widen the hours.</span>` : ''
+  }`;
 }
 
 // ---- defaults
@@ -281,9 +282,13 @@ setRange('week');
 setHours(9, 22);
 try { $('organizer').value = localStorage.getItem('gs:lastName') || ''; } catch {}
 try { $('organizer_email').value = localStorage.getItem('gs:email') || ''; } catch {}
+// Your email comes back from last time: keep the options open so it isn't sent unseen.
+if ($('organizer_email').value) $('more-box').open = true;
 
 // ---- inline field errors: show the message right under the field, not offscreen at the bottom
 function fieldError(id, msg) {
+  const box = $(id).closest('details');
+  if (box) box.open = true;
   $(`${id}-err`).textContent = msg;
   $(id).setAttribute('aria-invalid', 'true');
   $(id).focus({ preventScroll: true });
@@ -335,7 +340,7 @@ $('create').addEventListener('submit', async (e) => {
   } catch (err) {
     $('err').textContent = err.message;
     $('submit').disabled = false;
-    $('submit').textContent = 'Create event & add my times →';
+    $('submit').textContent = 'Create event';
   }
 });
 
