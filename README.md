@@ -20,7 +20,11 @@ Find a time that works for a group of friends.
    more people have replied, the type-it box is followed by **Yes / No** buttons for the top few
    options, so answering is as quick as a group-chat poll. The full grid is under **Show the grid**.
 4. The app ranks the **best times** (who can make the *whole* duration). If no time works for
-   everyone, it shows the closest options (most people free) and who'd miss each one.
+   everyone, it shows the closest options (most people free) and who'd miss each one. Someone free
+   for only part of an option is listed with their hours ("free for part: Sam 2 – 4 PM"), and when two
+   options tie, the one more people can come to part of wins.
+   **Drop-in events** (under *More options*, or later in *Organizer settings*): pick a minimum like
+   "at least 1 h", and anyone free for that long in one stretch counts as coming ("dropping in: Sam 2 – 4 PM").
 5. The organizer clicks **Lock in** (the current best option is also shown at the top of the page).
    Everyone who opens the link sees the final time with **Add to Google Calendar / Outlook /
    Apple (.ics)** buttons, and **Tell the group** copies a ready-to-paste message.
@@ -29,7 +33,7 @@ Find a time that works for a group of friends.
    button and an `invite.ics` attachment. Emails are private: they're never shown on the page, and
    the organizer only sees how many people will be emailed.
 
-The organizer can also rename the event or change its note, remove a duplicate reply, and set,
+The organizer can also rename the event, change its note or drop-in minimum, remove a duplicate reply, and set,
 extend or close the reply deadline from **Organizer settings**. Friends in another time zone see
 each option in their own time too, and the home page lists the events you made or answered.
 
@@ -129,12 +133,12 @@ PUBLIC_URL=https://your-public-address python3 server.py
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /api/events` | create an event (optional `respond_by`, `organizer_email`) → `{id, admin_token}` |
-| `GET /api/events/<id>` | event, grid, responses, ranked suggestions, final time |
+| `POST /api/events` | create an event (optional `respond_by`, `organizer_email`, `min_stay_min` for drop-in) → `{id, admin_token}` |
+| `GET /api/events/<id>` | event, grid, responses, ranked suggestions, final time (each with `free`, `busy` and `part`: who's free for only part of it) |
 | `POST /api/events/<id>/availability` | `{name, email?, slots:[unix seconds]}`: add or update a person |
 | `POST /api/events/<id>/finalize` | `{start}` with `X-Admin-Token` header (`start: null` unlocks); emails everyone who left an address → `{emailed}` |
 | `POST /api/events/<id>/deadline` | `{respond_by: unix seconds \| "now" \| null}` with `X-Admin-Token` |
-| `POST /api/events/<id>/details` | `{title, notes}` with `X-Admin-Token`: rename the event / change the note |
+| `POST /api/events/<id>/details` | `{title, notes, min_stay_min?}` with `X-Admin-Token`: rename the event / change the note / drop-in minimum |
 | `POST /api/events/<id>/remove` | `{name}` with `X-Admin-Token`: remove someone's reply |
 | `GET /api/events/<id>/invite.ics` | calendar file for the final time (or `?start=`) |
 

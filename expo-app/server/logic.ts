@@ -35,6 +35,7 @@ export interface EventRow {
   respond_by: number | null;
   notified_start: number | null;
   notify_count: number;
+  min_stay_min: number;
 }
 type GridSource = Pick<EventRow, 'tz' | 'start_date' | 'end_date' | 'day_start' | 'day_end'>;
 export interface Grid { minutes: number[]; days: { date: string; slots: (number | null)[] }[] }
@@ -53,6 +54,7 @@ function rowToEvent(r: Record<string, any>): EventRow {
     respond_by: num(r.respond_by),
     notified_start: num(r.notified_start),
     notify_count: Number(r.notify_count || 0),
+    min_stay_min: Number(r.min_stay_min || 0),
   };
 }
 
@@ -94,32 +96,68 @@ const validSlots = (grid: Grid) => new Set(grid.days.flatMap((d) => d.slots).fil
 const blockFor = (start: number, durationMin: number) =>
   Array.from({ length: Math.floor(durationMin / SLOT_MIN) }, (_, i) => start + i * SLOT_SEC);
 
-export interface Suggestion { start: number; end: number; count: number; total: number; free: string[]; busy: string[] }
+export interface PartStay { name: string; start: number; end: number }
+export interface Attendance { count: number; full: number; total: number; free: string[]; busy: string[]; part: PartStay[] }
+export interface Suggestion extends Attendance { start: number; end: number }
 
-/** Rank every possible start time by how many people are free for the WHOLE duration.
+/** [start, end) of the longest stretch of `block` that someone is free for, or null. */
+function longestRun(block: number[], slots: Set<number>): [number, number] | null {
+  let best: [number, number] | null = null;
+  let runStart: number | null = null;
+  for (const s of block) {
+    if (!slots.has(s)) { runStart = null; continue; }
+    if (runStart == null) runStart = s;
+    if (!best || s + SLOT_SEC - runStart > best[1] - best[0]) best = [runStart, s + SLOT_SEC];
+  }
+  return best;
+}
+
+/** Who can come to the option starting at `start`. Everyone free for the whole time can come.
+ *  In a drop-in event (min_stay_min > 0), so can anyone free for at least min_stay_min in one
+ *  stretch. `part` lists everyone free for only part of it (counted or not), with their longest stretch. */
+export function attendance(ev: Pick<EventRow, 'duration_min' | 'min_stay_min'>, start: number, people: (readonly [string, Set<number>])[]): Attendance {
+  const block = blockFor(start, ev.duration_min);
+  const minStay = ev.min_stay_min || 0;
+  const free: string[] = [], busy: string[] = [], part: PartStay[] = [];
+  let full = 0;
+  for (const [name, slots] of people) {
+    const run = longestRun(block, slots);
+    const whole = !!run && run[0] === block[0] && run[1] === block[block.length - 1] + SLOT_SEC;
+    if (run && !whole) part.push({ name, start: run[0], end: run[1] });
+    if (whole) full++;
+    if (whole || (minStay && run && run[1] - run[0] >= minStay * 60)) free.push(name);
+    else busy.push(name);
+  }
+  return { count: free.length, full, total: people.length, free, busy, part };
+}
+
+/** Rank every possible start time by how many people can come (free for the whole duration, or in
+ *  a drop-in event for at least the minimum stay). Ties go to the option more people can stay the
+ *  whole time for, then the one more people can come to part of, then the earliest.
  *  Return the top non-overlapping options. */
 export function findBestTimes(ev: EventRow, grid: Grid, responses: Person[], limit = MAX_SUGGESTIONS): Suggestion[] {
   const valid = validSlots(grid);
   const people = responses.map((r) => [r.name, new Set(r.slots)] as const);
   if (!people.length) return [];
   const now = nowTs();
-  const candidates: [number, number, string[]][] = [];
+  const candidates: { key: number[]; start: number; a: Attendance }[] = [];
   for (const start of [...valid].sort((a, b) => a - b)) {
     if (start <= now) continue; // already started or passed: not a usable option
-    const block = blockFor(start, ev.duration_min);
-    if (!block.every((s) => valid.has(s))) continue; // would run past the end of the day's window
-    const free = people.filter(([, slots]) => block.every((s) => slots.has(s))).map(([n]) => n);
-    if (free.length) candidates.push([free.length, start, free]);
+    if (!blockFor(start, ev.duration_min).every((s) => valid.has(s))) continue; // would run past the end of the day's window
+    const a = attendance(ev, start, people);
+    if (!a.count) continue;
+    const partSec = a.part.reduce((sum, p) => sum + p.end - p.start, 0);
+    candidates.push({ key: [-a.count, -a.full, -a.part.length, -partSec, start], start, a });
   }
-  candidates.sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  candidates.sort((x, y) => {
+    for (let i = 0; i < x.key.length; i++) if (x.key[i] !== y.key[i]) return x.key[i] - y.key[i];
+    return 0;
+  });
   const picked: Suggestion[] = [];
   const durationSec = ev.duration_min * 60;
-  for (const [count, start, free] of candidates) {
+  for (const { start, a } of candidates) {
     if (picked.some((p) => Math.abs(start - p.start) < durationSec)) continue; // overlaps one already picked
-    picked.push({
-      start, end: start + durationSec, count, total: people.length, free,
-      busy: people.map(([n]) => n).filter((n) => !free.includes(n)),
-    });
+    picked.push({ start, end: start + durationSec, ...a });
     if (picked.length >= limit) break;
   }
   return picked;
@@ -197,6 +235,17 @@ function int(body: Body, key: string): number {
   return n;
 }
 
+/** Drop-in minimum in minutes: 0 (everyone stays the whole time) or 30 min up to the event's
+ *  length, in 30-min steps. Equal to the length means the same as 0. */
+function minStay(body: Body, duration: number): number {
+  if (!body.min_stay_min) return 0;
+  const val = int(body, 'min_stay_min');
+  if (val < SLOT_MIN || val % SLOT_MIN || val > duration) {
+    throw new ApiError(400, "The drop-in minimum must be 30 min up to the event's length, in 30-min steps.");
+  }
+  return val === duration ? 0 : val;
+}
+
 function isoDate(v: unknown): string | null {
   const s = String(v ?? '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
@@ -246,14 +295,15 @@ export async function createEvent(db: Db, body: Body) {
     throw new ApiError(400, "All of those times have already passed. Pick later dates or a later 'Latest end'.");
   }
   const respondBy = parseDeadline(draft, body.respond_by);
+  const stay = minStay(body, duration);
 
   const id = token(6);
   const adminToken = token(18);
   await db.query(
     `INSERT INTO events (id, admin_token, title, organizer, organizer_email, notes, duration_min,
-       start_date, end_date, day_start, day_end, tz, respond_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-    [id, adminToken, title, organizer, organizerEmail, notes, duration, startDate, endDate, dayStart, dayEnd, tz, respondBy],
+       start_date, end_date, day_start, day_end, tz, respond_by, min_stay_min)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    [id, adminToken, title, organizer, organizerEmail, notes, duration, startDate, endDate, dayStart, dayEnd, tz, respondBy, stay],
   );
   return { id, admin_token: adminToken };
 }
@@ -276,12 +326,18 @@ export async function eventPayload(db: Db, id: string, adminToken: string | null
     organizer: ev.organizer,
     notes: ev.notes,
     duration_min: ev.duration_min,
+    min_stay_min: ev.min_stay_min,
     tz: ev.tz,
     slot_min: SLOT_MIN,
     grid,
     responses,
     suggestions: findBestTimes(ev, grid, responses),
-    final: ev.final_start != null ? { start: ev.final_start, end: ev.final_start + ev.duration_min * 60 } : null,
+    final: ev.final_start != null
+      ? {
+          start: ev.final_start, end: ev.final_start + ev.duration_min * 60,
+          ...attendance(ev, ev.final_start, responses.map((r) => [r.name, new Set(r.slots)] as const)),
+        }
+      : null,
     respond_by: ev.respond_by,
     closed_reason: responsesClosedReason(ev),
     now: nowTs(),
@@ -364,7 +420,9 @@ export async function updateDetails(db: Db, id: string, body: Body, adminToken: 
   if (!isAdmin(ev, adminToken)) throw new ApiError(403, 'Only the organizer can edit the event.');
   const title = str(body, 'title', 120);
   const notes = str(body, 'notes', 1000, false);
-  await db.query('UPDATE events SET title = $1, notes = $2 WHERE id = $3', [title, notes, id]);
+  // Leaving out min_stay_min keeps it as it is.
+  const stay = 'min_stay_min' in body ? minStay(body, ev.duration_min) : ev.min_stay_min;
+  await db.query('UPDATE events SET title = $1, notes = $2, min_stay_min = $3 WHERE id = $4', [title, notes, stay, id]);
   return { ok: true };
 }
 

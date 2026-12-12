@@ -36,4 +36,5 @@ CREATE TABLE IF NOT EXISTS responses (
   PRIMARY KEY (event_id, name_key)
 );
 ALTER TABLE events ADD COLUMN IF NOT EXISTS notify_count INTEGER NOT NULL DEFAULT 0;  -- emails sent rounds (spam cap)
+ALTER TABLE events ADD COLUMN IF NOT EXISTS min_stay_min INTEGER NOT NULL DEFAULT 0;  -- drop-in: free this long counts as coming (0 = whole time)
 `;

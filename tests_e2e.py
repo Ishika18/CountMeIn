@@ -145,6 +145,38 @@ ev = get(e5)
 check("empty availability allowed (\"can't make any\")", s == 200)
 check("...and counts toward total", ev["suggestions"][0]["total"] == 2 and ev["suggestions"][0]["busy"] == ["Nope"])
 
+# Partial attendance: a 4-hour event, three people free all day, Sam free 2-4pm only
+print("\n== Drop-in / partial attendance ==")
+s, c, _ = make(duration_min=240); e6, t6 = c["id"], c["admin_token"]; ev = get(e6)
+check("events default to whole-time attendance", ev["min_stay_min"] == 0, ev.get("min_stay_min"))
+for n in "ABC":
+    req("POST", f"/api/events/{e6}/availability", {"name": n, "slots": span(ev, 0, "9:00", "17:00")})
+req("POST", f"/api/events/{e6}/availability", {"name": "Sam", "slots": span(ev, 0, "14:00", "16:00")})
+ev = get(e6); top = ev["suggestions"][0]
+check("someone free for part of it isn't counted as coming", top["count"] == 3 and top["full"] == 3 and "Sam" in top["busy"], top)
+check("ties go to the option a partial attendee can come to most of",
+      top["start"] == slot(ev, 0, "12:00") and top["part"] == [{"name": "Sam", "start": slot(ev, 0, "14:00"), "end": slot(ev, 0, "16:00")}], top)
+s, b, _ = req("POST", f"/api/events/{e6}/details", {"title": "Test", "min_stay_min": 120}, token=t6)
+ev = get(e6); top = ev["suggestions"][0]
+check("organizer can make it a drop-in event", s == 200 and ev["min_stay_min"] == 120, b)
+check("drop-in: free for the minimum counts as coming", top["count"] == 4 and top["full"] == 3 and "Sam" in top["free"] and top["busy"] == [], top)
+req("POST", f"/api/events/{e6}/details", {"title": "Test", "min_stay_min": 150}, token=t6)
+ev = get(e6); top = ev["suggestions"][0]
+check("drop-in: free for less than the minimum doesn't count", top["count"] == 3 and "Sam" in top["busy"] and top["part"], top)
+req("POST", f"/api/events/{e6}/details", {"title": "Renamed"}, token=t6)
+check("editing the name keeps the drop-in minimum", get(e6)["min_stay_min"] == 150)
+for bad in (20, 45, 270, -30, "x"):
+    s, b, _ = req("POST", f"/api/events/{e6}/details", {"title": "Test", "min_stay_min": bad}, token=t6)
+    check(f"drop-in minimum {bad!r} rejected", s == 400, f"status={s} {b}")
+s, c, _ = make(duration_min=240, min_stay_min=60); check("create a drop-in event", "id" in c and get(c["id"])["min_stay_min"] == 60, c)
+s, c, _ = make(duration_min=240, min_stay_min=240); check("minimum = whole length means whole time", "id" in c and get(c["id"])["min_stay_min"] == 0, c)
+s, c, _ = make(duration_min=240, min_stay_min=300); check("minimum longer than the event rejected", s == 400, c)
+req("POST", f"/api/events/{e6}/details", {"title": "Test", "min_stay_min": 120}, token=t6)
+req("POST", f"/api/events/{e6}/finalize", {"start": slot(ev, 0, "12:00")}, token=t6)
+f = get(e6)["final"]
+check("locked-in time says who's coming and who drops in",
+      f["count"] == 4 and f["full"] == 3 and f["part"] and f["part"][0]["name"] == "Sam" and f["busy"] == [], f)
+
 # ---------------------------------------------------------------- 4. availability edge cases
 print("\n== Availability edge cases ==")
 ev = get(eid)

@@ -55,6 +55,22 @@ const fmtPart = (s, opts) => fmt(opts).format(new Date(s * 1000));
 const fmtRange = (a, b, long) => `${long ? fmtDayLong(a) : fmtDayShort(a)} · ${fmtHours(a, b)}`;
 const nowSec = () => Math.floor(Date.now() / 1000);
 
+// Who's coming to an option, in one plain line. `a` is the server's attendance for it:
+// free (counted as coming), busy, part (free for only part of it, with their longest stretch).
+function partLabel(p) { return `${p.name} ${fmtHours(p.start, p.end)}`; }
+function whoLine(a) {
+  const part = new Map(a.part.map((p) => [p.name, p]));
+  const dropIns = a.free.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
+  const forPart = a.busy.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
+  const out = a.busy.filter((n) => !part.has(n));
+  return [
+    a.count === a.total ? 'Everyone can make it' : `${a.count} of ${a.total} can make it`,
+    dropIns.length && `dropping in: ${dropIns.join(', ')}`,
+    forPart.length && `free for part: ${forPart.join(', ')}`,
+    out.length && `not ${out.join(', ')}`,
+  ].filter(Boolean).join(' · ');
+}
+
 function durationLabel(m) {
   const h = Math.floor(m / 60), r = m % 60;
   return [h && `${h} h`, r && `${r} min`].filter(Boolean).join(' ');
@@ -557,7 +573,7 @@ function renderHeader() {
   $('title').textContent = ev.title;
   const pill = (el, _icon, text) => { el.textContent = text; };
   pill($('m-organizer'), '', `By ${ev.organizer}`);
-  pill($('m-duration'), '', durationLabel(ev.duration_min));
+  pill($('m-duration'), '', durationLabel(ev.duration_min) + (ev.min_stay_min ? ` · drop in for ${durationLabel(ev.min_stay_min)}+` : ''));
   const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const city = (z) => z.split('/').pop().replace(/_/g, ' ');
   pill($('m-tz'), '', `${city(ev.tz)} time`);
@@ -571,8 +587,18 @@ function renderHeader() {
     $('admin-link').value = `${eventLink()}#admin=${encodeURIComponent(adminToken)}`;
     $('edit-title').value = ev.title;
     $('edit-notes').value = ev.notes;
+    fillMinStay();
     $('details-save').disabled = true;
   }
+}
+
+// Organizer's drop-in choice: 30 min up to just under the event's length ("" = whole time).
+function fillMinStay() {
+  const sel = $('edit-min-stay');
+  sel.replaceChildren(new Option('Everyone stays the whole time', ''));
+  for (let m = 30; m < ev.duration_min; m += 30) sel.add(new Option(`Drop in: free for ${durationLabel(m)}+ counts`, m));
+  sel.value = ev.min_stay_min ? String(ev.min_stay_min) : '';
+  sel.hidden = ev.duration_min <= 30;
 }
 
 const toLocalInput = (s) => {
@@ -668,14 +694,15 @@ function renderFinal() {
   $('final-when').appendChild(hrs);
   const yt = yourTime(f.start, f.end);
   if (yt) { const d = document.createElement('div'); d.className = 'yt'; d.textContent = yt; $('final-when').appendChild(d); }
-  const free = ev.responses.filter((r) => {
-    for (let s = f.start; s < f.end; s += ev.slot_min * 60) if (!r.slots.includes(s)) return false;
-    return true;
-  }).map((r) => r.name);
-  const busy = ev.responses.map((r) => r.name).filter((n) => !free.includes(n));
+  const part = new Map(f.part.map((p) => [p.name, p]));
+  const whole = f.free.filter((n) => !part.has(n));
+  const dropIns = f.free.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
+  const forPart = f.busy.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
+  const out = f.busy.filter((n) => !part.has(n));
   $('final-who').textContent = !ev.responses.length ? ''
-    : busy.length ? `Works for ${free.join(', ') || 'nobody yet'} · Can't make it: ${busy.join(', ')}`
-    : `Works for everyone: ${free.join(', ')}`;
+    : !f.part.length && !out.length ? `Works for everyone: ${whole.join(', ')}`
+    : [`Works for ${whole.join(', ') || 'nobody yet'}`, dropIns.length && `Dropping in: ${dropIns.join(', ')}`,
+      forPart.length && `Free for part: ${forPart.join(', ')}`, out.length && `Can't make it: ${out.join(', ')}`].filter(Boolean).join(' · ');
   const links = calendarLinks(f.start, f.end);
   $('cal-google').href = links.google;
   $('cal-outlook').href = links.outlook;
@@ -763,7 +790,7 @@ function renderSuggestions() {
   if (!ev.suggestions.length) {
     $('best-hint').textContent = '';
     list.innerHTML = total
-      ? `<li class="empty-state">Nobody has a free stretch of the full ${esc(dur)} yet.<br>Ask people to add more times, or make the event shorter.</li>`
+      ? `<li class="empty-state">Nobody has a free stretch of ${ev.min_stay_min ? `at least ${esc(durationLabel(ev.min_stay_min))}` : `the full ${esc(dur)}`} yet.<br>Ask people to add more times, or make the event shorter.</li>`
       : `<li class="empty-state">Best times show up here once people add their availability.<br>Copy the invite link above and send it to the group.</li>`;
     return;
   }
@@ -779,7 +806,6 @@ function renderSuggestions() {
   }
   ev.suggestions.forEach((s, i) => {
     const li = document.createElement('li');
-    const everyone = s.count === s.total;
     const isFinal = ev.final && ev.final.start === s.start;
     li.className = `opt ${isFinal ? 'is-final' : i === 0 && !ev.final ? 'top' : ''}`;
     li.innerHTML = `
@@ -789,9 +815,7 @@ function renderSuggestions() {
         ${yourTime(s.start, s.end) ? `<div class="yt">${esc(yourTime(s.start, s.end))}</div>` : ''}
         <div class="who"></div>
       </div>`;
-    li.querySelector('.who').textContent = everyone
-      ? 'Everyone can make it'
-      : `${s.count} of ${s.total} can make it · not ${s.busy.join(', ')}`;
+    li.querySelector('.who').textContent = whoLine(s);
 
     const actions = document.createElement('div');
     if (ev.is_admin) {
@@ -1130,13 +1154,16 @@ async function init() {
   });
   const detailsChanged = () => {
     $('details-save').disabled = !$('edit-title').value.trim()
-      || ($('edit-title').value.trim() === ev.title && $('edit-notes').value.trim() === ev.notes);
+      || ($('edit-title').value.trim() === ev.title && $('edit-notes').value.trim() === ev.notes
+        && (+$('edit-min-stay').value || 0) === ev.min_stay_min);
   };
   $('edit-title').addEventListener('input', detailsChanged);
   $('edit-notes').addEventListener('input', detailsChanged);
+  $('edit-min-stay').addEventListener('change', detailsChanged);
   $('details-save').addEventListener('click', async () => {
     try {
-      await api(`/api/events/${ev.id}/details`, { method: 'POST', body: JSON.stringify({ title: $('edit-title').value, notes: $('edit-notes').value }) });
+      await api(`/api/events/${ev.id}/details`, { method: 'POST', body: JSON.stringify({
+        title: $('edit-title').value, notes: $('edit-notes').value, min_stay_min: +$('edit-min-stay').value || 0 }) });
       await refresh({ force: true });
       renderHeader();
       toast('Saved — everyone with the link sees the update');

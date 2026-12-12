@@ -13,6 +13,7 @@ import {
 } from '@/components/ui';
 import { OrganizerSettings } from '@/components/OrganizerSettings';
 import { api, eventLink, icsUrl, type EventData, type Suggestion } from '@/lib/api';
+import { finalWhoLine, whoLine } from '@/lib/attendance';
 import { calendarLinks } from '@/lib/calendar';
 import {
   city, durationLabel, EMAIL_RE, fmtDayLong, fmtDayShort, fmtHours, fmtRange, fmtTime, hoursLabel, nowSec, relTime,
@@ -431,7 +432,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
       <Kicker>{ev.is_admin ? 'Your event' : `${ev.organizer} invited you`}</Kicker>
       <H1 testID="event-title">{ev.title}</H1>
       <View style={{ marginTop: 2 }}>
-        <Meta items={[`By ${ev.organizer}`, durationLabel(ev.duration_min), `${city(tz)} time`]} />
+        <Meta items={[`By ${ev.organizer}`, durationLabel(ev.duration_min) + (ev.min_stay_min ? ` · drop in for ${durationLabel(ev.min_stay_min)}+` : ''), `${city(tz)} time`]} />
       </View>
       {ev.notes ? <T style={{ marginTop: 12 }}>{ev.notes}</T> : null}
       {ev.respond_by && !ev.final ? (
@@ -473,8 +474,6 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
   // ------------------------------------------------------------ final time
   const f = ev.final;
   const finalCard = f ? (() => {
-    const free = ev.responses.filter((r) => blockSlots(f.start).every((s) => r.slots.includes(s))).map((r) => r.name);
-    const busy = ev.responses.map((r) => r.name).filter((n) => !free.includes(n));
     const links = calendarLinks(ev, f.start, f.end);
     const yt = yourTime(f.start, f.end, tz);
     const a = ev.email_alerts;
@@ -493,7 +492,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
         </Row>
         {ev.responses.length ? (
           <T muted size={14} style={{ marginTop: 6 }}>
-            {busy.length ? `Works for ${free.join(', ') || 'nobody yet'} · Can't make it: ${busy.join(', ')}` : `Works for everyone: ${free.join(', ')}`}
+            {finalWhoLine(f, tz)}
           </T>
         ) : null}
         <Row wrap style={{ marginTop: 14 }}>
@@ -738,7 +737,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
         {!ev.suggestions.length ? (
           <View style={{ alignItems: 'center', padding: 20 }}>
             <T muted style={{ textAlign: 'center' }}>
-              {`Nobody has a free stretch of the full ${dur} yet.\nAsk people to add more times, or make the event shorter.`}
+              {`Nobody has a free stretch of ${ev.min_stay_min ? `at least ${durationLabel(ev.min_stay_min)}` : `the full ${dur}`} yet.\nAsk people to add more times, or make the event shorter.`}
             </T>
           </View>
         ) : null}
@@ -746,7 +745,6 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
           <Hint size={14} style={{ marginBottom: 4 }}>No time works for everyone yet. These are the closest.</Hint>
         ) : null}
         {ev.suggestions.map((s, i) => {
-          const everyone = s.count === s.total;
           const isFinal = !!f && f.start === s.start;
           const isTop = i === 0 && !f;
           const yt = yourTime(s.start, s.end, tz);
@@ -762,7 +760,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
                 </Row>
                 {yt ? <T w="semibold" size={12.5} color={t.accent}>{yt}</T> : null}
                 <T muted size={13} style={{ marginTop: 2 }}>
-                  {everyone ? 'Everyone can make it' : `${s.count} of ${s.total} can make it · not ${s.busy.join(', ')}`}
+                  {whoLine(s, tz)}
                 </T>
               </View>
               {ev.is_admin ? (

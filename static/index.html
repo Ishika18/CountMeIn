@@ -94,7 +94,7 @@
     </section>
 
     <details class="more" id="more-box">
-      <summary>More options <span class="hint">note, email, deadline</span></summary>
+      <summary>More options <span class="hint">note, email, deadline, drop-in</span></summary>
       <div class="field">
         <label for="notes">Note or location</label>
         <textarea id="notes" maxlength="1000" rows="2" placeholder="123 Main St — bring a board game!"></textarea>
@@ -117,6 +117,11 @@
           </select>
           <input id="respond_by" type="datetime-local" hidden aria-label="Responses close at">
         </div>
+      </div>
+      <div class="field" id="min-stay-field">
+        <label for="min-stay">Can people drop in?</label>
+        <select id="min-stay" aria-describedby="min-stay-hint"></select>
+        <p class="hint" id="min-stay-hint">With drop-in, anyone free for that long counts as coming, so a short visit still helps pick the time.</p>
       </div>
     </details>
 
@@ -149,8 +154,17 @@ function press(group, btn) {
 }
 
 let duration = 120;
+// Drop-in choices: 30 min up to just under the event's length ("" = everyone stays the whole time).
+function fillMinStay() {
+  const sel = $('min-stay'), was = +sel.value || 0;
+  sel.replaceChildren(new Option('No, everyone stays the whole time', ''));
+  for (let m = 30; m < duration; m += 30) sel.add(new Option(`Yes, for at least ${durLabel(m)}`, m));
+  sel.value = was && was < duration ? String(was) : '';
+  $('min-stay-field').hidden = duration <= 30;
+}
 function setDuration(m, fromSelect) {
   duration = m;
+  fillMinStay();
   const chip = $('dur-chips').querySelector(`[data-min="${m}"]`);
   press($('dur-chips'), chip);
   $('duration').value = chip ? '' : String(m);
@@ -246,6 +260,7 @@ $('dl-select').addEventListener('change', () => {
 });
 $('respond_by').min = `${iso(today)}T00:00`;
 $('respond_by').addEventListener('change', summarize);
+$('min-stay').addEventListener('change', summarize);
 
 function deadlineTs() {
   if (deadlineDays === '') return null;
@@ -270,7 +285,7 @@ function summarize() {
   const dl = deadlineTs();
   $('summary').innerHTML = `${durLabel(duration)}, ${
     a === b ? fmtDate(a) : `${fmtDate(a)} – ${fmtDate(b)}`
-  }, ${hourLabel(ds)}–${hourLabel(de)} ${tzCity} time${dl ? `. Replies close ${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}.${
+  }, ${hourLabel(ds)}–${hourLabel(de)} ${tzCity} time${+$('min-stay').value ? `, drop in for ${durLabel(+$('min-stay').value)} or more` : ''}${dl ? `. Replies close ${new Date(dl * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}.${
     de <= ds ? `<span class="sum-warn">“Latest end” needs to be after “Earliest start”.</span>`
     : duration > (de - ds) * 60 ? `<span class="sum-warn">A ${durLabel(duration)} event doesn't fit between ${hourLabel(ds)} and ${hourLabel(de)}. Make it shorter or widen the hours.</span>` : ''
   }`;
@@ -314,6 +329,7 @@ $('create').addEventListener('submit', async (e) => {
     notes: $('notes').value.trim(),
     tz,
     respond_by: deadlineTs(),
+    min_stay_min: +$('min-stay').value || 0,
   };
   if (!body.title) return fieldError('title', 'Give your event a name.');
   if (!body.organizer) return fieldError('organizer', 'Add your name so friends know who invited them.');

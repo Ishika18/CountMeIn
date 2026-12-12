@@ -4,19 +4,25 @@ import { Platform } from 'react-native';
 
 export interface Grid { minutes: number[]; days: { date: string; slots: (number | null)[] }[] }
 export interface Person { name: string; slots: number[] }
-export interface Suggestion { start: number; end: number; count: number; total: number; free: string[]; busy: string[] }
+/** Someone free for only part of an option, with their longest free stretch in it. */
+export interface PartStay { name: string; start: number; end: number }
+/** Who can come to a time: `free` are counted as coming (whole time, or in a drop-in event at least
+ *  the minimum stay), `busy` aren't, `part` lists everyone free for only part of it (counted or not). */
+export interface Attendance { count: number; full: number; total: number; free: string[]; busy: string[]; part: PartStay[] }
+export interface Suggestion extends Attendance { start: number; end: number }
 export interface EventData {
   id: string;
   title: string;
   organizer: string;
   notes: string;
   duration_min: number;
+  min_stay_min: number; // drop-in: free this long counts as coming (0 = everyone stays the whole time)
   tz: string;
   slot_min: number;
   grid: Grid;
   responses: Person[];
   suggestions: Suggestion[];
-  final: { start: number; end: number } | null;
+  final: (Attendance & { start: number; end: number }) | null;
   respond_by: number | null;
   closed_reason: string | null;
   now: number;

@@ -90,6 +90,7 @@ def init_db():
                 tz           TEXT NOT NULL,
                 final_start  INTEGER,            -- unix seconds, NULL until locked in
                 respond_by   INTEGER,            -- unix seconds; responses close then (NULL = no deadline)
+                min_stay_min INTEGER NOT NULL DEFAULT 0,  -- drop-in: free this long counts as coming (0 = whole time)
                 created_at   TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS responses (
@@ -109,6 +110,8 @@ def init_db():
             c.execute("ALTER TABLE events ADD COLUMN organizer_email TEXT NOT NULL DEFAULT ''")
         if "notified_start" not in cols:   # the time everyone was last emailed about
             c.execute("ALTER TABLE events ADD COLUMN notified_start INTEGER")
+        if "min_stay_min" not in cols:     # upgrade databases created before drop-in events existed
+            c.execute("ALTER TABLE events ADD COLUMN min_stay_min INTEGER NOT NULL DEFAULT 0")
         rcols = {r["name"] for r in c.execute("PRAGMA table_info(responses)")}
         if "email" not in rcols:
             c.execute("ALTER TABLE responses ADD COLUMN email TEXT NOT NULL DEFAULT ''")
@@ -169,9 +172,48 @@ def block_for(start, duration_min):
     return [start + i * SLOT_SEC for i in range(duration_min // SLOT_MIN)]
 
 
+def longest_run(block, slots):
+    """(start, end) of the longest stretch of `block` that someone is free for, or None."""
+    best, run_start = None, None
+    for s in block:
+        if s not in slots:
+            run_start = None
+            continue
+        if run_start is None:
+            run_start = s
+        if best is None or s + SLOT_SEC - run_start > best[1] - best[0]:
+            best = (run_start, s + SLOT_SEC)
+    return best
+
+
+def attendance(ev, start, people):
+    """Who can come to the option starting at `start`.
+
+    Everyone free for the whole time can come. In a drop-in event (min_stay_min > 0),
+    so can anyone free for at least min_stay_min in one stretch. `part` lists everyone
+    free for only part of it (counted or not), with their longest free stretch."""
+    block = block_for(start, ev["duration_min"])
+    min_stay = ev.get("min_stay_min") or 0
+    free, busy, part, full = [], [], [], 0
+    for name, slots in people:
+        run = longest_run(block, slots)
+        whole = run is not None and run == (block[0], block[-1] + SLOT_SEC)
+        if run and not whole:
+            part.append({"name": name, "start": run[0], "end": run[1]})
+        if whole:
+            full += 1
+        if whole or (min_stay and run and run[1] - run[0] >= min_stay * 60):
+            free.append(name)
+        else:
+            busy.append(name)
+    return {"count": len(free), "full": full, "total": len(people), "free": free, "busy": busy, "part": part}
+
+
 def find_best_times(ev, grid, responses, limit=MAX_SUGGESTIONS):
-    """Rank every possible start time by how many people are free for the WHOLE
-    duration. Return the top non-overlapping options."""
+    """Rank every possible start time by how many people can come (free for the whole
+    duration, or in a drop-in event for at least the minimum stay). Ties go to the option
+    more people can stay the whole time for, then the one more people can come to part of,
+    then the earliest. Return the top non-overlapping options."""
     valid = valid_slots(grid)
     people = [(r["name"], set(r["slots"])) for r in responses]
     if not people:
@@ -181,27 +223,20 @@ def find_best_times(ev, grid, responses, limit=MAX_SUGGESTIONS):
     for start in sorted(valid):
         if start <= now:
             continue  # already started or passed: not a usable option
-        block = block_for(start, ev["duration_min"])
-        if not all(s in valid for s in block):
+        if not all(s in valid for s in block_for(start, ev["duration_min"])):
             continue  # meeting would run past the end of the day's window
-        free = [n for n, slots in people if all(s in slots for s in block)]
-        if free:
-            candidates.append((len(free), start, free))
-    candidates.sort(key=lambda c: (-c[0], c[1]))
+        a = attendance(ev, start, people)
+        if a["count"]:
+            part_sec = sum(p["end"] - p["start"] for p in a["part"])
+            candidates.append(((-a["count"], -a["full"], -len(a["part"]), -part_sec, start), start, a))
+    candidates.sort(key=lambda c: c[0])
 
     picked = []
     duration_sec = ev["duration_min"] * 60
-    for count, start, free in candidates:
+    for _, start, a in candidates:
         if any(abs(start - p["start"]) < duration_sec for p in picked):
             continue  # skip options that overlap one we already suggested
-        picked.append({
-            "start": start,
-            "end": start + duration_sec,
-            "count": count,
-            "total": len(people),
-            "free": free,
-            "busy": [n for n, _ in people if n not in free],
-        })
+        picked.append({"start": start, "end": start + duration_sec, **a})
         if len(picked) >= limit:
             break
     return picked
@@ -277,6 +312,17 @@ def _int(body, key):
         raise ApiError(400, f"'{key}' must be a number.")
 
 
+def _min_stay(body, duration):
+    """Drop-in minimum in minutes: 0 (everyone stays the whole time) or 30 min up to the
+    event's length, in 30-min steps. Equal to the length means the same as 0."""
+    if not body.get("min_stay_min"):
+        return 0
+    val = _int(body, "min_stay_min")
+    if val < SLOT_MIN or val % SLOT_MIN or val > duration:
+        raise ApiError(400, "The drop-in minimum must be 30 min up to the event's length, in 30-min steps.")
+    return 0 if val == duration else val
+
+
 def create_event(body):
     title = _str(body, "title", 120)
     organizer = _str(body, "organizer", 60)
@@ -313,16 +359,17 @@ def create_event(body):
     if event_last_end(draft) <= now_ts():
         raise ApiError(400, "All of those times have already passed. Pick later dates or a later 'Latest end'.")
     respond_by = parse_deadline(draft, body.get("respond_by"))
+    min_stay = _min_stay(body, duration)
 
     event_id = secrets.token_urlsafe(6)
     admin_token = secrets.token_urlsafe(18)
     with db() as c:
         c.execute(
             """INSERT INTO events (id, admin_token, title, organizer, organizer_email, notes, duration_min,
-               start_date, end_date, day_start, day_end, tz, respond_by, created_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               start_date, end_date, day_start, day_end, tz, respond_by, min_stay_min, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (event_id, admin_token, title, organizer, organizer_email, notes, duration,
-             start_date.isoformat(), end_date.isoformat(), day_start, day_end, tz, respond_by, now_iso()),
+             start_date.isoformat(), end_date.isoformat(), day_start, day_end, tz, respond_by, min_stay, now_iso()),
         )
     return {"id": event_id, "admin_token": admin_token}
 
@@ -337,7 +384,9 @@ def event_payload(event_id, admin_token):
     responses = get_responses(event_id)
     final = None
     if ev["final_start"] is not None:
-        final = {"start": ev["final_start"], "end": ev["final_start"] + ev["duration_min"] * 60}
+        people = [(r["name"], set(r["slots"])) for r in responses]
+        final = {"start": ev["final_start"], "end": ev["final_start"] + ev["duration_min"] * 60,
+                 **attendance(ev, ev["final_start"], people)}
     admin = is_admin(ev, admin_token)
     return {
         "id": ev["id"],
@@ -345,6 +394,7 @@ def event_payload(event_id, admin_token):
         "organizer": ev["organizer"],
         "notes": ev["notes"],
         "duration_min": ev["duration_min"],
+        "min_stay_min": ev["min_stay_min"],
         "tz": ev["tz"],
         "slot_min": SLOT_MIN,
         "grid": grid,
@@ -415,14 +465,17 @@ def set_deadline(event_id, body, admin_token):
 
 
 def update_details(event_id, body, admin_token):
-    """Organizer edits the event's name and note (dates/hours stay fixed: people's times depend on them)."""
+    """Organizer edits the event's name, note and drop-in minimum (dates/hours stay fixed:
+    people's times depend on them). Leaving out min_stay_min keeps it as it is."""
     ev = get_event(event_id)
     if not is_admin(ev, admin_token):
         raise ApiError(403, "Only the organizer can edit the event.")
     title = _str(body, "title", 120)
     notes = _str(body, "notes", 1000, required=False)
+    min_stay = _min_stay(body, ev["duration_min"]) if "min_stay_min" in body else ev["min_stay_min"]
     with db() as c:
-        c.execute("UPDATE events SET title = ?, notes = ? WHERE id = ?", (title, notes, event_id))
+        c.execute("UPDATE events SET title = ?, notes = ?, min_stay_min = ? WHERE id = ?",
+                  (title, notes, min_stay, event_id))
     return {"ok": True}
 
 

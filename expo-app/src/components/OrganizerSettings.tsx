@@ -1,8 +1,9 @@
-// Organizer-only: rename / edit the note, set or extend the reply deadline, private organizer link.
+// Organizer-only: rename / edit the note and drop-in minimum, set or extend the reply deadline, private organizer link.
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { api, eventLink, type EventData } from '@/lib/api';
-import { addDays, iso, parseIso, fmtDateIso } from '@/lib/format';
+import { minStayOptions } from '@/lib/attendance';
+import { addDays, durationLabel, iso, parseIso, fmtDateIso } from '@/lib/format';
 import { copyText } from '@/lib/platform';
 import { useTheme } from '@/theme';
 import { CalendarSheet } from './Calendar';
@@ -24,6 +25,7 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(ev.title);
   const [notes, setNotes] = useState(ev.notes);
+  const [minStay, setMinStay] = useState(ev.min_stay_min);
   const [cal, setCal] = useState(false);
   // The date/time pickers show the current deadline while it's in the future; otherwise (none, or
   // closed already) a sensible new one: two days out at 6 PM.
@@ -35,7 +37,7 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
   };
   const [dDate, setDDate] = useState(() => pickerValues().date);
   const [dMin, setDMin] = useState(() => pickerValues().min);
-  useEffect(() => { setTitle(ev.title); setNotes(ev.notes); }, [ev.title, ev.notes]);
+  useEffect(() => { setTitle(ev.title); setNotes(ev.notes); setMinStay(ev.min_stay_min); }, [ev.title, ev.notes, ev.min_stay_min]);
   useEffect(() => {
     const v = pickerValues();
     setDDate(v.date);
@@ -48,7 +50,7 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
   const closed = !!ev.closed_reason;
   const closedByDeadline = !!ev.respond_by && ev.respond_by <= ev.now;
   const quick = ([[1, 'Tomorrow'], [3, '3 days'], [7, '1 week']] as const).filter(([d]) => endOfDayIn(d) <= lastEnd);
-  const changed = !!title.trim() && (title.trim() !== ev.title || notes.trim() !== ev.notes);
+  const changed = !!title.trim() && (title.trim() !== ev.title || notes.trim() !== ev.notes || minStay !== ev.min_stay_min);
   const adminLink = `${eventLink(ev.id)}#admin=${encodeURIComponent(adminToken)}`;
 
   async function setDeadline(value: number | 'now' | null) {
@@ -61,7 +63,7 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
 
   async function saveDetails() {
     try {
-      await api(`/api/events/${ev.id}/details`, { method: 'POST', body: { title, notes }, adminToken });
+      await api(`/api/events/${ev.id}/details`, { method: 'POST', body: { title, notes, min_stay_min: minStay }, adminToken });
       await refresh({ force: true, quiet: true });
       toast('Saved — everyone with the link sees the update');
     } catch (err: any) { toast(err.message); }
@@ -72,9 +74,15 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
     <View style={{ marginTop: 14 }}>
       <Disclosure title="Organizer settings" muted open={open} onToggle={() => setOpen(!open)} testID="admin-toggle">
         <View style={section}>
-          <T w="semibold" size={13} style={{ marginBottom: 8 }}>Event name & note</T>
+          <T w="semibold" size={13} style={{ marginBottom: 8 }}>Event name, note & drop-in</T>
           <Field value={title} onChangeText={setTitle} maxLength={120} accessibilityLabel="Event name" testID="edit-title" />
           <Field value={notes} onChangeText={setNotes} maxLength={1000} multiline placeholder="Add a note or location" accessibilityLabel="Note or location" containerStyle={{ marginTop: 8 }} />
+          {ev.duration_min > 30 ? (
+            <View style={{ marginTop: 8 }}>
+              <Select label="Can people drop in?" value={minStay} onChange={setMinStay} testID="edit-min-stay"
+                options={minStayOptions(ev.duration_min, 'Everyone stays the whole time', (m) => `Drop in: free for ${durationLabel(m)}+ counts`)} />
+            </View>
+          ) : null}
           <Row style={{ marginTop: 8 }}><Button small title="Save changes" disabled={!changed} onPress={saveDetails} testID="details-save" /></Row>
         </View>
         {!ev.final ? (

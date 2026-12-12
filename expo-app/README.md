@@ -4,7 +4,7 @@ The same app as the Python version in the parent folder, rebuilt with **React Na
 codebase runs as a **website**, an **iPhone app** and an **Android app**, all sharing one server and database.
 
 Every feature of the original is here: typing availability in plain words ("weekdays after 6 except
-Friday"), drag-to-select grid, quick Yes/No poll, heatmap, ranked best times, lock-in with calendar
+Friday"), drag-to-select grid, quick Yes/No poll, heatmap, ranked best times (with drop-in events and partial attendance), lock-in with calendar
 buttons and email invites, reply deadlines, organizer settings, "your events" list, time-zone hints.
 
 ## How it's put together (and why)

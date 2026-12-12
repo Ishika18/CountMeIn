@@ -7,6 +7,7 @@ import { CalendarSheet } from '@/components/Calendar';
 import { Brand, Screen } from '@/components/Screen';
 import { Button, Card, Chip, Disclosure, Field, H1, H2, Hint, Row, Select, T } from '@/components/ui';
 import { api, type EventData } from '@/lib/api';
+import { minStayOptions } from '@/lib/attendance';
 import {
   addDays, durLabel, EMAIL_RE, fmtDateIso, hourLabel, iso, parseIso, viewerTz,
 } from '@/lib/format';
@@ -52,6 +53,10 @@ export default function CreateScreen() {
   // Note, email and deadline sit under "More options"; open it when an email comes back from last time.
   const [moreOpen, setMoreOpen] = useState(() => !!store.get('gs:email'));
   const [duration, setDuration] = useState(120);
+  // Drop-in: free for this long counts as coming (0 = everyone stays the whole time). A choice
+  // that no longer fits a shorter event falls back to 0.
+  const [minStayPick, setMinStay] = useState(0);
+  const minStay = minStayPick < duration ? minStayPick : 0;
   const [range, setRange] = useState<RangeKind | null>('week');
   const [startDate, setStartDate] = useState(iso(today));
   const [endDate, setEndDate] = useState(iso(addDays(today, 6)));
@@ -99,7 +104,7 @@ export default function CreateScreen() {
     const body = {
       title: title.trim(), organizer: organizer.trim(), organizer_email: email.trim(), notes: notes.trim(),
       duration_min: duration, start_date: startDate, end_date: endDate, day_start: dayStart, day_end: dayEnd,
-      tz: viewerTz, respond_by: deadlineTs(),
+      tz: viewerTz, respond_by: deadlineTs(), min_stay_min: minStay,
     };
     if (!body.title) {
       setErrors({ title: 'Give your event a name.' });
@@ -210,7 +215,7 @@ export default function CreateScreen() {
 
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, paddingTop: 12 }}>
           <Disclosure title="More options" open={moreOpen} onToggle={() => setMoreOpen(!moreOpen)} testID="more-toggle"
-            aside={moreOpen ? undefined : 'note, email, deadline'}>
+            aside={moreOpen ? undefined : 'note, email, deadline, drop-in'}>
             <View style={{ gap: 16, paddingTop: 6 }}>
               <Field testID="notes" label="Note or location" multiline maxLength={1000} placeholder="123 Main St — bring a board game!"
                 value={notes} onChangeText={setNotes} style={{ minHeight: 60 }} />
@@ -243,6 +248,14 @@ export default function CreateScreen() {
                   </Pressable>
                 ) : null}
               </View>
+              {duration > 30 ? (
+                <View>
+                  <Label>Can people drop in?</Label>
+                  <Select label="Can people drop in?" value={minStay} onChange={setMinStay} testID="min-stay"
+                    options={minStayOptions(duration, 'No, everyone stays the whole time', (m) => `Yes, for at least ${durLabel(m)}`)} />
+                  <Hint style={{ marginTop: 6 }}>With drop-in, anyone free for that long counts as coming, so a short visit still helps pick the time.</Hint>
+                </View>
+              ) : null}
             </View>
           </Disclosure>
         </View>
@@ -250,6 +263,7 @@ export default function CreateScreen() {
         <T muted size={14} style={{ marginTop: 16, marginBottom: 12 }} testID="summary">
           {durLabel(duration)}, {startDate === endDate ? fmtDateIso(startDate) : `${fmtDateIso(startDate)} – ${fmtDateIso(endDate)}`},{' '}
           {`${hourLabel(dayStart)}–${hourLabel(dayEnd)}`.replace(/ /g, '\u00a0').replace('–', '\u2060–\u2060')} {tzCity} time
+          {minStay ? `, drop in for ${durLabel(minStay)} or more` : ''}
           {dlTs ? `. Replies close ${new Date(dlTs * 1000).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}` : ''}.
           {warn ? <T w="semibold" size={14} color={t.danger}>{'\n'}{warn}</T> : null}
         </T>
