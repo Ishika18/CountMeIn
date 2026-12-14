@@ -847,15 +847,16 @@ function renderBestPeek() {
   const top = ev.suggestions[0];
   el.hidden = !top || !!ev.final || ev.responses.length < 2;
   if (el.hidden) return;
-  el.innerHTML = `<span>Best so far: <b>${esc(fmtRange(top.start, top.end))}</b> · ${
-    top.count === top.total ? 'everyone can make it' : `${top.count} of ${top.total} can make it`}</span>
-    <a href="#best" class="peek-link">All options ↓</a>`;
+  el.innerHTML = `<div class="peek-label">Best so far</div>
+    <b class="peek-when">${esc(fmtRange(top.start, top.end))}</b>
+    <div class="peek-count">${top.count === top.total ? 'Everyone can make it' : `${top.count} of ${top.total} can make it`}</div>
+    <div class="peek-actions"><a href="#best" class="peek-link">All options ↓</a></div>`;
   if (ev.is_admin) {
     const b = document.createElement('button');
     b.className = 'btn small primary';
     b.textContent = 'Lock in';
     b.onclick = () => lockIn(top.start);
-    el.appendChild(b);
+    el.querySelector('.peek-actions').prepend(b);
   }
 }
 

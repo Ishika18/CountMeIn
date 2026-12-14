@@ -210,9 +210,12 @@ input[aria-invalid="true"] { border-color: var(--danger); }
 .deadline { display: block; margin-top: 10px; font-size: 14px; font-weight: 600; color: var(--text); }
 .deadline.closed { color: var(--muted); }
 
-.best-peek { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 16px; font-size: 14px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); }
-.best-peek b { white-space: nowrap; }
-.best-peek .peek-link { font-weight: 600; text-decoration: none; margin-left: auto; }
+.best-peek { margin-top: 16px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); }
+.best-peek .peek-label { font-size: 12px; font-weight: 600; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+.best-peek .peek-when { display: block; font-size: 17px; margin-top: 2px; }
+.best-peek .peek-count { font-size: 13px; color: var(--muted); }
+.best-peek .peek-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.best-peek .peek-link { font-weight: 600; font-size: 14px; text-decoration: none; }
 details.admin { margin-top: 14px; font-size: 14px; }
 details.admin summary { cursor: pointer; font-weight: 600; color: var(--muted); }
 details.admin[open] { border-top: 1px solid var(--line); padding-top: 12px; }
@@ -428,3 +431,29 @@ table.grid.locked { pointer-events: none; opacity: .55; }
 @media (min-width: 901px) { .cols:not(.locked) .group-card { position: sticky; top: 16px; } }
 .group-empty { display: grid; justify-items: center; gap: 4px; text-align: center; padding: 24px 16px; }
 .group-empty .btn { margin-top: 10px; }
+
+/* ---------- phones: full-width sections, rows that fill, flatter lists */
+@media (max-width: 520px) {
+  /* Cards run edge to edge (cancelling the page padding): more room, and no box inside a box. */
+  .card { margin-left: -16px; margin-right: -16px; border-radius: 0; border-left: 0; border-right: 0; padding: 18px 16px; margin-bottom: 12px; }
+  .brand { margin-bottom: 22px; }
+
+  /* Option chips fill their rows: durations in one line, days and hours as 2 x 2. */
+  .chips .chip-btn, .chips select { flex: 1 1 auto; padding-left: 10px; padding-right: 10px; text-align: center; text-align-last: center; min-height: 40px; }
+  #date-chips .chip-btn, #time-chips .chip-btn { flex: 1 1 calc(50% - 3px); }
+
+  /* The quick yes/no list: divider rows instead of a box per option. */
+  .poll { gap: 0; border-top: 1px solid var(--line); }
+  .poll li { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 12px 0; background: none; gap: 12px; }
+  .poll .p-when { font-weight: 700; }
+  .poll .p-who { flex-wrap: nowrap; }
+  .poll li.yes { border-bottom-color: var(--line); }
+  .poll .p-who .avs { flex: none; }
+  .poll .p-who .avs .av { margin-left: -4px; font-size: 8px; }
+  .poll .p-who .avs .av:first-child { margin-left: 0; }
+  .btn.yn { min-height: 42px; min-width: 50px; }
+
+  /* The locked-in card: Google on its own row, the rest side by side. */
+  .cal-buttons #cal-google { flex: 1 1 100%; }
+  .cal-buttons #cal-outlook, .cal-buttons #cal-ics, .cal-buttons #share-final { flex: 1 1 40%; }
+}
