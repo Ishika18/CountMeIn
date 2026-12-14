@@ -12,7 +12,7 @@ import pg from 'pg';
 import { baseUrl, handleApi, personalizeIndex } from '../server/app';
 import { SCHEMA, type Db } from '../server/schema';
 import { rateLimiter, securityHeaders, TOO_MANY, tooManyPosts } from '../server/util';
-import { emailsInFlight, useCloudflareEmail, type CloudflareEmail } from '../server/email';
+import { emailsInFlight, setCloudflareEmail, type CloudflareEmail } from '../server/email';
 
 interface Env {
   ASSETS: { fetch(req: Request): Promise<Response> };
@@ -103,7 +103,7 @@ async function route(req: Request, env: Env, db: Db): Promise<Response> {
 
 export default {
   async fetch(req: Request, env: Env, ctx: Ctx): Promise<Response> {
-    useCloudflareEmail(env.EMAIL);
+    setCloudflareEmail(env.EMAIL);
     const db = requestDb(env);
     let res: Response;
     try {

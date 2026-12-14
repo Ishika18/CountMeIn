@@ -3,7 +3,7 @@
 //    or press-and-hold then drag to paint a block; a quick swipe still scrolls the page.
 //    Tap a day's header to select/clear the whole day.
 //  - "heat": everyone's availability as a heatmap. Tap (or hover, on the web) to see who's free.
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform, Pressable, ScrollView, View, type GestureResponderEvent, type LayoutChangeEvent, type NativeSyntheticEvent,
   type NativeScrollEvent,
@@ -108,7 +108,7 @@ function TimeGridInner(p: GridProps) {
 
   // Latest props for gesture callbacks (they're created once per render but may fire later).
   const latest = useRef(p);
-  latest.current = p;
+  useLayoutEffect(() => { latest.current = p; });
 
   const drag = useRef<null | { r: number; c: number; add: boolean; base: Set<number>; x0: number; y0: number; px: number; py: number; last: string; cur: Set<number> }>(null);
 

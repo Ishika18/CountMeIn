@@ -143,8 +143,6 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
     if (r === 'copied') toast('📣 Message copied — paste it in the group chat');
   }
 
-  if (!m.ready) return <Screen><Brand /><ActivityIndicator style={{ marginTop: 40 }} /></Screen>;
-
   const best = <BestTimes ev={ev} wide={wide} lockIn={lockIn} />;
   return (
     <View style={{ flex: 1 }}>

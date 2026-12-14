@@ -30,7 +30,7 @@ export function FinalCard({ ev, width, lockIn, tellGroup }: Props) {
     <Card testID="final" style={{ borderColor: mix(t.card, t.good, 0.55) }}>
       <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <View style={{ flex: 1 }}>
-          <Kicker color={t.good}>It's happening</Kicker>
+          <Kicker color={t.good}>It&apos;s happening</Kicker>
           <View testID="final-when" accessibilityLabel={fmtRange(f.start, f.end, tz, true)}>
             <T w="bold" size={24} style={{ letterSpacing: -0.4, lineHeight: 30 }}>{fmtDayLong(f.start, tz)}</T>
             <T w="bold" size={20} style={{ lineHeight: 26 }} color={t.good}>{fmtHours(f.start, f.end, tz)}</T>

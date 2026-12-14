@@ -1,6 +1,6 @@
 // Everything about "my reply" on the event page: who I am, the times I've picked (on the grid, typed or
 // answered in the poll), the unsaved-changes state, and saving.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 import { useNavigation, usePreventRemove } from 'expo-router';
 import { toast } from '@/components/ui';
@@ -36,23 +36,31 @@ export function useMyTimes(ev: EventData, { adminToken, refresh, scrollTo, onFir
   const nameRef = useRef<TextInputInstance>(null);
   const quickRef = useRef<TextInputInstance>(null);
 
-  const [mine, setMine] = useState<Set<number>>(new Set());
+  // Who am I? The organizer already told us their name when creating the event.
+  const [start] = useState(() => {
+    const saved = store.get(`gs:name:${ev.id}`) || (ev.is_admin ? ev.organizer : '') || store.get('gs:lastName') || '';
+    return { saved, reply: saved ? findResponse(ev.responses, saved) : undefined };
+  });
+  const [mine, setMine] = useState<Set<number>>(() => new Set(start.reply?.slots));
   const [pollNo, setPollNo] = useState<Set<number>>(new Set());
   const [dirty, setDirtyState] = useState(false);
-  const [savedOnce, setSavedOnce] = useState(false);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [savedOnce, setSavedOnce] = useState(!!start.reply);
+  const [name, setName] = useState(start.saved);
+  const [email, setEmail] = useState(() => store.get(`gs:email:${ev.id}`) ?? store.get('gs:email') ?? '');
   const [emailBad, setEmailBad] = useState(false);
-  const [status, setStatus] = useState<{ text: string; tone: '' | 'ok' | 'warn' }>({ text: '', tone: '' });
+  const [status, setStatus] = useState<{ text: string; tone: '' | 'ok' | 'warn' }>(
+    start.reply ? { text: `Editing ${start.reply.name}'s times.`, tone: 'ok' } : { text: '', tone: '' });
   const [saving, setSaving] = useState(false);
   const [quickText, setQuickText] = useState('');
   const [quickUndo, setQuickUndo] = useState<Set<number> | null>(null);
   const [clearUndo, setClearUndo] = useState<{ mine: Set<number>; pollNo: Set<number> } | null>(null);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const storedShowAll = store.get(`gs:showall:${ev.id}`);
-  const [showAll, setShowAllState] = useState<boolean | null>(storedShowAll === '1' ? true : storedShowAll === '0' ? false : null);
-  const [pollOpts, setPollOpts] = useState<Suggestion[]>([]);
-  const [ready, setReady] = useState(false);
+  // Grid shown? Remembered once the person chooses; otherwise the quick yes/no view for people who
+  // haven't replied yet, and the grid for everyone else.
+  const [showAll, setShowAllState] = useState<boolean>(() => storedShowAll === '1' ? true : storedShowAll === '0' ? false
+    : !(!ev.closed_reason && ev.responses.length >= POLL_MIN_RESPONSES && ev.suggestions.length > 0 && !start.reply));
+  const [pollOpts, setPollOpts] = useState<Suggestion[]>(() => ev.suggestions.slice(0, POLL_MAX_OPTIONS));
 
   const closed = ev.closed_reason;
   const tz = ev.tz;
@@ -77,32 +85,19 @@ export function useMyTimes(ev: EventData, { adminToken, refresh, scrollTo, onFir
     setStatus(r ? { text: `Editing ${r.name}'s times.`, tone: 'ok' } : { text: '', tone: '' });
   }, [find]);
 
-  useEffect(() => {
-    // The organizer already told us their name when creating the event.
-    const saved = store.get(`gs:name:${ev.id}`) || (ev.is_admin ? ev.organizer : '') || store.get('gs:lastName') || '';
-    setName(saved);
-    setEmail(store.get(`gs:email:${ev.id}`) ?? store.get('gs:email') ?? '');
-    const r = saved ? find(saved) : undefined;
-    if (r) loadMine(saved);
-    if (showAll === null) {
-      // Quick yes/no view for people who haven't replied yet; the grid for everyone else.
-      setShowAllState(!(pollOn && !r));
-    }
-    store.set(`gs:seen:${ev.id}`, String(Date.now()));
-    setReady(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  useEffect(() => { store.set(`gs:seen:${ev.id}`, String(Date.now())); }, [ev.id]);
 
   // Keep the same poll rows while someone is answering; just refresh their counts.
-  useEffect(() => {
+  const [seenSuggestions, setSeenSuggestions] = useState(ev.suggestions);
+  if (seenSuggestions !== ev.suggestions) {
+    setSeenSuggestions(ev.suggestions);
     setPollOpts((prev) => (dirty && prev.length
       ? prev.map((o) => ev.suggestions.find((s) => s.start === o.start) || o)
       : ev.suggestions.slice(0, POLL_MAX_OPTIONS)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ev.suggestions]);
+  }
 
   // Replies closed: nothing can be saved, so drop "unsaved" state.
-  useEffect(() => { if (closed) setDirtyState(false); }, [closed]);
+  if (closed && dirty) setDirtyState(false);
 
   // Unsaved changes: warn before leaving (closing the tab on the web, going back in the app).
   useEffect(() => {
@@ -202,7 +197,7 @@ export function useMyTimes(ev: EventData, { adminToken, refresh, scrollTo, onFir
 
   // The grid is memoized: give it callbacks that never change, reading the latest state through a ref.
   const gridFns = useRef({ update, touched, dayToggle });
-  gridFns.current = { update, touched, dayToggle };
+  useLayoutEffect(() => { gridFns.current = { update, touched, dayToggle }; });
   const onGridChange = useCallback((next: Set<number>) => { gridFns.current.update(next); gridFns.current.touched(); }, []);
   const onDayToggle = useCallback((c: number) => gridFns.current.dayToggle(c), []);
 
@@ -318,7 +313,7 @@ export function useMyTimes(ev: EventData, { adminToken, refresh, scrollTo, onFir
   };
 
   return {
-    ready, nameRef, quickRef, closed, name, setName, email, emailBad, status, saving, dirty, mine, savedOnce, dirtyText,
+    nameRef, quickRef, closed, name, setName, email, emailBad, status, saving, dirty, mine, savedOnce, dirtyText,
     onEmailChange: (v: string) => { setEmail(v); setEmailBad(false); },
     onNameBlur: () => { if (!dirty) loadMine(name); },
     quick, quickText, quickView, quickUndo, ghostOn, ghostOff, applyQuick,

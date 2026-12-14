@@ -10,6 +10,12 @@ export function useEvent(id: string, adminToken: string | null) {
   const [error, setError] = useState<string | null>(null);
   const evRef = useRef<EventData | null>(null);
   const snap = useRef('');
+  // A different event (or organizer link): forget the old one (adjusting state while rendering).
+  const [loadedFor, setLoadedFor] = useState(`${id}|${adminToken}`);
+  if (loadedFor !== `${id}|${adminToken}`) {
+    setLoadedFor(`${id}|${adminToken}`);
+    setEv(null); setError(null);
+  }
 
   const refresh = useCallback(async ({ force = false, quiet = false } = {}) => {
     const next = await api<EventData>(`/api/events/${id}`, { adminToken });
@@ -33,7 +39,7 @@ export function useEvent(id: string, adminToken: string | null) {
 
   useEffect(() => {
     let alive = true;
-    setEv(null); setError(null); snap.current = ''; evRef.current = null;
+    snap.current = ''; evRef.current = null;
     refresh({ force: true }).catch((e) => alive && setError(e.message));
     const timer = setInterval(() => {
       const hidden = Platform.OS === 'web' ? typeof document !== 'undefined' && document.hidden : AppState.currentState !== 'active';

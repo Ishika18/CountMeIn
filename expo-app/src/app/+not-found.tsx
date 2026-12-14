@@ -8,7 +8,7 @@ export default function NotFound() {
       <Brand />
       <Card style={{ alignItems: 'center', paddingVertical: 40 }}>
         <T size={40}>🔍</T>
-        <H2 style={{ textAlign: 'center', marginTop: 8 }}>This page doesn't exist (check the link).</H2>
+        <H2 style={{ textAlign: 'center', marginTop: 8 }}>This page doesn&apos;t exist (check the link).</H2>
         <Button variant="primary" title="Create a new event" style={{ marginTop: 18 }} onPress={() => router.replace('/')} />
       </Card>
     </Screen>

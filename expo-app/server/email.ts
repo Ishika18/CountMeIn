@@ -15,7 +15,7 @@ import { icsText, utcStamp } from './logic';
 import { esc } from './util';
 
 const env = (k: string, d = '') => process.env[k] || d;
-/** Cloudflare's send_email binding (the Worker hands it over with useCloudflareEmail). */
+/** Cloudflare's send_email binding (the Worker hands it over with setCloudflareEmail). */
 export interface CloudflareEmail {
   send(m: {
     from: { name: string; email: string }; to: { name: string; email: string }; subject: string;
@@ -26,7 +26,7 @@ export interface CloudflareEmail {
 let cfEmail: CloudflareEmail | null = null;
 /** Used only when EMAIL_FROM is set (an address on a domain onboarded for sending) and
  *  RESEND_API_KEY isn't (setting it switches to Resend). */
-export function useCloudflareEmail(binding: CloudflareEmail | undefined) {
+export function setCloudflareEmail(binding: CloudflareEmail | undefined) {
   cfEmail = binding && env('EMAIL_FROM') && !env('RESEND_API_KEY') ? binding : null;
 }
 

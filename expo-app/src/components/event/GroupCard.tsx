@@ -34,7 +34,7 @@ export function GroupCard({ ev, wide, onRemove, shareInvite }: Props) {
   const cellBusy = cell != null ? ev.responses.filter((r) => !r.slots.includes(cell)).map((r) => r.name) : [];
   return (
     <Card style={wide ? [{ flex: 1, minWidth: 0 }, isWeb && !f && ({ position: 'sticky', top: 16 } as any)] : undefined} testID="groupcard">
-      <H2>Everyone's availability</H2>
+      <H2>Everyone&apos;s availability</H2>
       <Hint style={{ marginBottom: 12 }} testID="resp-count">
         {!n ? 'Nobody has replied yet.'
           : focus ? `Only ${focus.name}'s times. Tap again for everyone.`
@@ -64,7 +64,7 @@ export function GroupCard({ ev, wide, onRemove, shareInvite }: Props) {
       ) : null}
       {!n ? (
         <View style={{ alignItems: 'center', paddingVertical: 24, paddingHorizontal: 16 }} testID="group-empty">
-          <Hint style={{ textAlign: 'center' }}>Everyone's free times will show up here.</Hint>
+          <Hint style={{ textAlign: 'center' }}>Everyone&apos;s free times will show up here.</Hint>
           {ev.is_admin ? <Button small variant="primary" icon="🔗" title="Copy invite link" style={{ marginTop: 14 }} onPress={shareInvite} /> : null}
         </View>
       ) : (
@@ -76,7 +76,7 @@ export function GroupCard({ ev, wide, onRemove, shareInvite }: Props) {
         <Legend color={t.goodCell} label="Everyone" />
       </Row>
       <View style={{ minHeight: 40, marginTop: 10 }} testID="cell-info">
-        {cell == null ? <Hint>{isWeb ? 'Hover or tap' : 'Tap'} a time to see who's free.</Hint>
+        {cell == null ? <Hint>{isWeb ? 'Hover or tap' : 'Tap'} a time to see who&apos;s free.</Hint>
           : !n ? <Hint><T w="bold" size={13}>{fmtDayShort(cell, tz)}, {fmtTime(cell, tz)}</T> — no responses yet.</Hint>
           : (
             <Hint>

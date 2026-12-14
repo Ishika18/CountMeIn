@@ -105,7 +105,7 @@ export function MyTimesCard({ ev, m, wide, width, saveBtnRef, onGridLayout, onDr
                 ghostOn={ghostOn} ghostOff={ghostOff}
                 onChange={onGridChange} onDayToggle={onDayToggle} onDragActive={onDragActive}
               />
-              <Hint size={12} style={{ marginTop: 10 }}>{isWeb ? 'Drag over' : 'Swipe over'} the times you're free, or tap a day for all of it.</Hint>
+              <Hint size={12} style={{ marginTop: 10 }}>{isWeb ? 'Drag over' : 'Swipe over'} the times you&apos;re free, or tap a day for all of it.</Hint>
             </View>
           ) : null}
           {/* Save, after the grid it saves */}

@@ -1,9 +1,8 @@
 // Building blocks shared by both screens.
-import type { HostInstance, ScrollViewInstance, TextInputInstance } from 'react-native';
 import React, { forwardRef, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  useWindowDimensions, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
+  useWindowDimensions, type HostInstance, type PressableProps, type ScrollViewInstance, type TextInputInstance, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { avatarColor, font, mix, useTheme } from '@/theme';
@@ -333,7 +332,7 @@ export const toast: ToastFn = (msg) => showToast(msg);
 export function ToastHost() {
   const t = useTheme();
   const [msg, setMsg] = useState('');
-  const anim = useRef(new Animated.Value(0)).current;
+  const [anim] = useState(() => new Animated.Value(0));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const insets = useSafeAreaInsets();
   useEffect(() => {

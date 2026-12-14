@@ -1,5 +1,5 @@
 // Organizer-only: rename / edit the note and drop-in minimum, set or extend the reply deadline, private organizer link.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { api, eventLink, type EventData } from '@/lib/api';
 import { minStayOptions } from '@/lib/attendance';
@@ -37,13 +37,18 @@ export function OrganizerSettings({ ev, adminToken, refresh }: {
   };
   const [dDate, setDDate] = useState(() => pickerValues().date);
   const [dMin, setDMin] = useState(() => pickerValues().min);
-  useEffect(() => { setTitle(ev.title); setNotes(ev.notes); setMinStay(ev.min_stay_min); }, [ev.title, ev.notes, ev.min_stay_min]);
-  useEffect(() => {
+  // When the saved event changes, the editors start over from it (adjusting state while rendering, not in an effect).
+  const [savedDetails, setSavedDetails] = useState([ev.title, ev.notes, ev.min_stay_min]);
+  if (savedDetails[0] !== ev.title || savedDetails[1] !== ev.notes || savedDetails[2] !== ev.min_stay_min) {
+    setSavedDetails([ev.title, ev.notes, ev.min_stay_min]);
+    setTitle(ev.title); setNotes(ev.notes); setMinStay(ev.min_stay_min);
+  }
+  const [savedDeadline, setSavedDeadline] = useState(ev.respond_by);
+  if (savedDeadline !== ev.respond_by) {
     const v = pickerValues();
-    setDDate(v.date);
-    setDMin(v.min);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ev.respond_by]);
+    setSavedDeadline(ev.respond_by);
+    setDDate(v.date); setDMin(v.min);
+  }
 
   const lastEnd = Math.max(...ev.grid.days.flatMap((d) => d.slots).filter((x): x is number => x != null)) + ev.slot_min * 60;
   const lastDate = ev.grid.days[ev.grid.days.length - 1].date;
