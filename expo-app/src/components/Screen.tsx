@@ -64,6 +64,10 @@ export const Screen = forwardRef<ScrollViewInstance, ScrollViewProps & { maxWidt
         >
           {children}
         </Scroller>
+        {/* Phones: keep scrolling content from running under the clock and battery. */}
+        {Platform.OS !== 'web' && insets.top > 0 ? (
+          <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: t.bg }} />
+        ) : null}
         {footer}
       </KeyboardAvoidingView>
     );
