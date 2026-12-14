@@ -12,6 +12,7 @@ import { DateTime } from 'luxon';
 import nodemailer from 'nodemailer';
 import type { EventRow } from './logic';
 import { icsText, utcStamp } from './logic';
+import { esc } from './util';
 
 const env = (k: string, d = '') => process.env[k] || d;
 /** Cloudflare's send_email binding (the Worker hands it over with useCloudflareEmail). */
@@ -51,8 +52,6 @@ export function googleCalLink(ev: EventRow, start: number, link: string) {
   });
   return `https://calendar.google.com/calendar/render?${q.toString().replace(/\+/g, '%20')}`;
 }
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 function message(ev: EventRow, start: number, baseUrl: string, name: string, to: string, changed: boolean) {
   const link = `${baseUrl}/e/${ev.id}`;
@@ -143,35 +142,27 @@ async function sendViaCloudflare(binding: CloudflareEmail, m: Message) {
   }
 }
 
+/** Send each message in turn; one failing doesn't stop the rest. */
+async function sendEach(messages: Message[], send: (m: Message) => Promise<unknown>, how = '') {
+  for (const m of messages) {
+    try {
+      await send(m);
+      console.log(`[email] sent${how}: ${m.to.address} — ${m.subject}`);
+    } catch (err) {
+      console.log(`[email] failed for ${m.to.address}: ${(err as Error).message}`);
+    }
+  }
+}
+
 async function deliver(messages: Message[]) {
   try {
-    if (cfEmail) {
-      for (const m of messages) {
-        try {
-          await sendViaCloudflare(cfEmail, m);
-          console.log(`[email] sent via Cloudflare: ${m.to.address} — ${m.subject}`);
-        } catch (err) {
-          console.log(`[email] failed for ${m.to.address}: ${(err as Error).message}`);
-        }
+    if (cfEmail) return await sendEach(messages, (m) => sendViaCloudflare(cfEmail!, m), ' via Cloudflare');
+    if (env('RESEND_API_KEY')) return await sendEach(messages, sendViaResend);
+    if (!env('SMTP_HOST')) {
+      if (env('OUTBOX_DIR') === 'none') {
+        for (const m of messages) console.log(`[email] not sent (no RESEND_API_KEY or SMTP_HOST): ${m.to.address} — ${m.subject}`);
+        return;
       }
-      return;
-    }
-    if (env('RESEND_API_KEY')) {
-      for (const m of messages) {
-        try {
-          await sendViaResend(m);
-          console.log(`[email] sent: ${m.to.address} — ${m.subject}`);
-        } catch (err) {
-          console.log(`[email] failed for ${m.to.address}: ${(err as Error).message}`);
-        }
-      }
-      return;
-    }
-    if (!emailConfigured() && env('OUTBOX_DIR') === 'none') {
-      for (const m of messages) console.log(`[email] not sent (no RESEND_API_KEY or SMTP_HOST): ${m.to.address} — ${m.subject}`);
-      return;
-    }
-    if (!emailConfigured()) {
       const dir = path.resolve(env('OUTBOX_DIR', 'outbox'));
       mkdirSync(dir, { recursive: true });
       const t = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: 'unix' });
@@ -191,14 +182,7 @@ async function deliver(messages: Message[]) {
       auth: env('SMTP_USER') ? { user: env('SMTP_USER'), pass: env('SMTP_PASSWORD') } : undefined,
       connectionTimeout: 20000,
     });
-    for (const m of messages) {
-      try {
-        await t.sendMail(m);
-        console.log(`[email] sent: ${m.to.address} — ${m.subject}`);
-      } catch (err) {
-        console.log(`[email] failed for ${m.to.address}: ${(err as Error).message}`);
-      }
-    }
+    await sendEach(messages, (m) => t.sendMail(m));
   } catch (err) {
     console.log("[email] couldn't send:", err);
   }

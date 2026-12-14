@@ -30,8 +30,8 @@ buttons and email invites, reply deadlines, organizer settings, "your events" li
   (data in `.data/pglite`). Same SQL in development and production.
 - **Phones talk to the same server.** The apps are built in the cloud with Expo's build service
   (EAS), so no Xcode or Android Studio is needed. Set `EXPO_PUBLIC_API_URL` to your server's address.
-- The API is the same as the Python server's, so the original `tests_e2e.py` passes against it
-  (copied here as `tests/api_test.py`).
+- The API is the same as the Python server's, so the original `tests/api_test.py` passes against both
+  servers.
 
 ## Run it on your computer
 

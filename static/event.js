@@ -51,18 +51,24 @@ function yourTime(a, b) {
 }
 const fmtDayLong = (s) => fmt({ weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(s * 1000));
 const fmtDayShort = (s) => fmt({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(s * 1000));
-const fmtPart = (s, opts) => fmt(opts).format(new Date(s * 1000));
 const fmtRange = (a, b, long) => `${long ? fmtDayLong(a) : fmtDayShort(a)} · ${fmtHours(a, b)}`;
+const city = (z) => z.split('/').pop().replace(/_/g, ' ');
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 // Who's coming to an option, in one plain line. `a` is the server's attendance for it:
 // free (counted as coming), busy, part (free for only part of it, with their longest stretch).
 function partLabel(p) { return `${p.name} ${fmtHours(p.start, p.end)}`; }
-function whoLine(a) {
+function split(a) {
   const part = new Map(a.part.map((p) => [p.name, p]));
-  const dropIns = a.free.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
-  const forPart = a.busy.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
-  const out = a.busy.filter((n) => !part.has(n));
+  return {
+    whole: a.free.filter((n) => !part.has(n)),
+    dropIns: a.free.filter((n) => part.has(n)).map((n) => partLabel(part.get(n))),
+    forPart: a.busy.filter((n) => part.has(n)).map((n) => partLabel(part.get(n))),
+    out: a.busy.filter((n) => !part.has(n)),
+  };
+}
+function whoLine(a) {
+  const { dropIns, forPart, out } = split(a);
   return [
     a.count === a.total ? 'Everyone can make it' : `${a.count} of ${a.total} can make it`,
     dropIns.length && `dropping in: ${dropIns.join(', ')}`,
@@ -571,12 +577,9 @@ function renderHeader() {
   document.title = `${ev.title} · Count Me In`;
   $('kicker').textContent = ev.is_admin ? 'Your event' : `${ev.organizer} invited you`;
   $('title').textContent = ev.title;
-  const pill = (el, _icon, text) => { el.textContent = text; };
-  pill($('m-organizer'), '', `By ${ev.organizer}`);
-  pill($('m-duration'), '', durationLabel(ev.duration_min) + (ev.min_stay_min ? ` · drop in for ${durationLabel(ev.min_stay_min)}+` : ''));
-  const viewerTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const city = (z) => z.split('/').pop().replace(/_/g, ' ');
-  pill($('m-tz'), '', `${city(ev.tz)} time`);
+  $('m-organizer').textContent = `By ${ev.organizer}`;
+  $('m-duration').textContent = durationLabel(ev.duration_min) + (ev.min_stay_min ? ` · drop in for ${durationLabel(ev.min_stay_min)}+` : '');
+  $('m-tz').textContent = `${city(ev.tz)} time`;
   $('m-tz').title = ev.tz + (viewerTz && viewerTz !== ev.tz ? ` — you're in ${viewerTz}` : '');
   $('tz-short').textContent = `${city(ev.tz)} time` + (viewerTz && viewerTz !== ev.tz ? ` (you're in ${city(viewerTz)})` : '');
   $('notes').hidden = !ev.notes;
@@ -694,11 +697,7 @@ function renderFinal() {
   $('final-when').appendChild(hrs);
   const yt = yourTime(f.start, f.end);
   if (yt) { const d = document.createElement('div'); d.className = 'yt'; d.textContent = yt; $('final-when').appendChild(d); }
-  const part = new Map(f.part.map((p) => [p.name, p]));
-  const whole = f.free.filter((n) => !part.has(n));
-  const dropIns = f.free.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
-  const forPart = f.busy.filter((n) => part.has(n)).map((n) => partLabel(part.get(n)));
-  const out = f.busy.filter((n) => !part.has(n));
+  const { whole, dropIns, forPart, out } = split(f);
   $('final-who').textContent = !ev.responses.length ? ''
     : !f.part.length && !out.length ? `Works for everyone: ${whole.join(', ')}`
     : [`Works for ${whole.join(', ') || 'nobody yet'}`, dropIns.length && `Dropping in: ${dropIns.join(', ')}`,
@@ -737,11 +736,11 @@ async function copyText(text) {
 }
 
 // Copy (or, on phones, share) a ready-to-send message. Falls back to selecting the link.
-async function shareText(text, url, copiedMsg) {
+async function shareText(text, url, copiedMsg, linkOnly) {
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ title: ev.title, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
-  if (await copyText(`${text} ${url}`)) toast(copiedMsg);
+  if (await copyText(linkOnly ? url : `${text} ${url}`)) toast(copiedMsg);
   else { $('share-link').select(); toast('Press ⌘C / Ctrl+C to copy the link'); }
 }
 
@@ -1144,14 +1143,9 @@ async function init() {
   });
   $('deadline-clear').addEventListener('click', () => setDeadline(null));
   $('group-empty-copy').addEventListener('click', () => $('copy-link').click());
-  $('copy-link').addEventListener('click', async () => {
-    const url = $('share-link').value;
-    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
-      const text = ev.final ? `"${ev.title}" is set for ${fmtRange(ev.final.start, ev.final.end, true)}.` : `When are you free for "${ev.title}"?`;
-      try { await navigator.share({ title: ev.title, text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
-    }
-    if (await copyText(url)) toast('🔗 Link copied — send it to the group!');
-    else { $('share-link').select(); toast('Press ⌘C / Ctrl+C to copy'); }
+  $('copy-link').addEventListener('click', () => {
+    const text = ev.final ? `"${ev.title}" is set for ${fmtRange(ev.final.start, ev.final.end, true)}.` : `When are you free for "${ev.title}"?`;
+    shareText(text, eventLink(), '🔗 Link copied — send it to the group!', true);
   });
   const detailsChanged = () => {
     $('details-save').disabled = !$('edit-title').value.trim()
@@ -1176,7 +1170,7 @@ async function init() {
   });
   $('share-final').addEventListener('click', () => {
     const f = ev.final;
-    shareText(`📅 "${ev.title}" is set for ${fmtRange(f.start, f.end, true)} (${ev.tz.split('/').pop().replace(/_/g, ' ')} time). Add it to your calendar:`,
+    shareText(`📅 "${ev.title}" is set for ${fmtRange(f.start, f.end, true)} (${city(ev.tz)} time). Add it to your calendar:`,
       eventLink(), '📣 Message copied — paste it in the group chat');
   });
   window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });

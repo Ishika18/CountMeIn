@@ -2,7 +2,7 @@
 import type { HostInstance, ScrollViewInstance, TextInputInstance } from 'react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Platform, Pressable, ScrollView, TextInput, View, useWindowDimensions,
+  ActivityIndicator, Platform, Pressable, View, useWindowDimensions,
 } from 'react-native';
 import { router, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -416,11 +416,10 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
 
   const focus = focusPerson ? findResponse(focusPerson) : undefined;
   const shown = useMemo(() => (focus ? [focus] : ev.responses), [focus, ev.responses]);
-  const { counts, who } = useMemo(() => {
+  const counts = useMemo(() => {
     const c = new Map<number, number>();
-    const w = new Map<number, string[]>();
-    for (const r of shown) for (const s of r.slots) { c.set(s, (c.get(s) || 0) + 1); w.set(s, [...(w.get(s) || []), r.name]); }
-    return { counts: c, who: w };
+    for (const r of shown) for (const s of r.slots) c.set(s, (c.get(s) || 0) + 1);
+    return c;
   }, [shown]);
 
   if (!ready) return <Screen><Brand /><ActivityIndicator style={{ marginTop: 40 }} /></Screen>;

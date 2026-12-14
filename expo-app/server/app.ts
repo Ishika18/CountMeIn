@@ -1,6 +1,7 @@
 // HTTP routes. Written against the web-standard Request/Response, so the same handler can run on
 // Node (server/index.ts) or be moved to a serverless/edge runtime later.
 import type { Db } from './db';
+import { esc } from './util';
 import {
   ApiError, buildIcs, createEvent, eventPayload, finalize, previewOf, removeResponse, saveAvailability,
   setDeadline, updateDetails,
@@ -112,8 +113,6 @@ export async function handleApi(db: Db, req: Request): Promise<Response | null> 
   }
 }
 
-const escAttr = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-
 /** The web app is a single page; for event links, put the event's name in the title and the
  *  link-preview tags, so a link pasted in a group chat shows "When are you free for …?". */
 export async function personalizeIndex(db: Db, html: string, pathname: string, base: string) {
@@ -128,11 +127,11 @@ export async function personalizeIndex(db: Db, html: string, pathname: string, b
         : `${ev.organizer} is finding a time that works for everyone. Tap to add when you're free — no sign-up.`;
     }
   }
-  const tags = `<meta property="og:title" content="${escAttr(title)}"><meta property="og:description" content="${escAttr(desc)}">` +
-    `<meta property="og:type" content="website"><meta property="og:url" content="${escAttr(base + pathname)}">` +
-    `<meta name="description" content="${escAttr(desc)}"><meta name="twitter:card" content="summary">`;
+  const tags = `<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">` +
+    `<meta property="og:type" content="website"><meta property="og:url" content="${esc(base + pathname)}">` +
+    `<meta name="description" content="${esc(desc)}"><meta name="twitter:card" content="summary">`;
   // Replacement functions, not strings: a "$&" in an event title must stay literal text.
   return html
-    .replace(/<title>[^<]*<\/title>/, () => `<title>${escAttr(title)}</title>`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`)
     .replace('</head>', () => `${tags}</head>`);
 }

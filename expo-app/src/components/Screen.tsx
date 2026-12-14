@@ -1,5 +1,5 @@
 import React, { forwardRef } from 'react';
-import type { HostInstance, ScrollViewInstance, TextInputInstance } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, View, type ScrollViewProps } from 'react-native';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

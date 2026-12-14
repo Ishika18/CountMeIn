@@ -378,6 +378,14 @@ def is_admin(ev, token):
     return bool(token) and secrets.compare_digest(str(token), ev["admin_token"])
 
 
+def admin_event(event_id, token, what):
+    """The event, if `token` is its organizer's; otherwise a 403 saying only the organizer can `what`."""
+    ev = get_event(event_id)
+    if not is_admin(ev, token):
+        raise ApiError(403, f"Only the organizer can {what}.")
+    return ev
+
+
 def event_payload(event_id, admin_token):
     ev = get_event(event_id)
     grid = build_grid(ev)
@@ -435,9 +443,7 @@ def save_availability(event_id, body):
 
 
 def finalize(event_id, body, admin_token, base_url):
-    ev = get_event(event_id)
-    if not is_admin(ev, admin_token):
-        raise ApiError(403, "Only the organizer can lock in the time.")
+    ev = admin_event(event_id, admin_token, "lock in the time")
     start = body.get("start")
     if start is not None:
         start = parse_ts(start)
@@ -445,18 +451,15 @@ def finalize(event_id, body, admin_token, base_url):
     # Email everyone once per new time (re-locking the same time after an unlock doesn't re-send).
     notify = start is not None and start != ev["notified_start"]
     with db() as c:
-        c.execute("UPDATE events SET final_start = ? WHERE id = ?", (start, event_id))
-        if notify:
-            c.execute("UPDATE events SET notified_start = ? WHERE id = ?", (start, event_id))
+        c.execute("UPDATE events SET final_start = ?, notified_start = ? WHERE id = ?",
+                  (start, start if notify else ev["notified_start"], event_id))
     emailed = len(send_locked_in_emails({**ev, "final_start": start}, base_url)) if notify else 0
     return {"ok": True, "emailed": emailed}
 
 
 def set_deadline(event_id, body, admin_token):
     """Organizer sets, extends or removes the response deadline. {"respond_by": ts|null|"now"}"""
-    ev = get_event(event_id)
-    if not is_admin(ev, admin_token):
-        raise ApiError(403, "Only the organizer can change the deadline.")
+    ev = admin_event(event_id, admin_token, "change the deadline")
     value = body.get("respond_by")
     respond_by = now_ts() if value == "now" else parse_deadline(ev, value)
     with db() as c:
@@ -467,9 +470,7 @@ def set_deadline(event_id, body, admin_token):
 def update_details(event_id, body, admin_token):
     """Organizer edits the event's name, note and drop-in minimum (dates/hours stay fixed:
     people's times depend on them). Leaving out min_stay_min keeps it as it is."""
-    ev = get_event(event_id)
-    if not is_admin(ev, admin_token):
-        raise ApiError(403, "Only the organizer can edit the event.")
+    ev = admin_event(event_id, admin_token, "edit the event")
     title = _str(body, "title", 120)
     notes = _str(body, "notes", 1000, required=False)
     min_stay = _min_stay(body, ev["duration_min"]) if "min_stay_min" in body else ev["min_stay_min"]
@@ -481,9 +482,7 @@ def update_details(event_id, body, admin_token):
 
 def remove_response(event_id, body, admin_token):
     """Organizer removes someone's reply (a duplicate or a typo'd name)."""
-    ev = get_event(event_id)
-    if not is_admin(ev, admin_token):
-        raise ApiError(403, "Only the organizer can remove replies.")
+    admin_event(event_id, admin_token, "remove replies")
     name = _str(body, "name", 60)
     with db() as c:
         n = c.execute("DELETE FROM responses WHERE event_id = ? AND name_key = ?", (event_id, name.casefold())).rowcount
@@ -705,21 +704,16 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "POST":
                 if path == "/api/events":
                     return self._send_json(create_event(self._read_json()), 201)
-                m = re.fullmatch(rf"/api/events/{ID}/availability", path)
+                m = re.fullmatch(rf"/api/events/{ID}/(availability|finalize|deadline|remove|details)", path)
                 if m:
-                    return self._send_json(save_availability(m[1], self._read_json()))
-                m = re.fullmatch(rf"/api/events/{ID}/finalize", path)
-                if m:
-                    return self._send_json(finalize(m[1], self._read_json(), admin_token, PUBLIC_URL or self._base_url()))
-                m = re.fullmatch(rf"/api/events/{ID}/deadline", path)
-                if m:
-                    return self._send_json(set_deadline(m[1], self._read_json(), admin_token))
-                m = re.fullmatch(rf"/api/events/{ID}/remove", path)
-                if m:
-                    return self._send_json(remove_response(m[1], self._read_json(), admin_token))
-                m = re.fullmatch(rf"/api/events/{ID}/details", path)
-                if m:
-                    return self._send_json(update_details(m[1], self._read_json(), admin_token))
+                    event_id, action = m[1], m[2]
+                    body = self._read_json()
+                    if action == "availability":
+                        return self._send_json(save_availability(event_id, body))
+                    if action == "finalize":
+                        return self._send_json(finalize(event_id, body, admin_token, PUBLIC_URL or self._base_url()))
+                    handler = {"deadline": set_deadline, "remove": remove_response, "details": update_details}[action]
+                    return self._send_json(handler(event_id, body, admin_token))
             raise ApiError(404, "Not found")
         except ApiError as e:
             self._send_json({"error": e.message}, e.status)

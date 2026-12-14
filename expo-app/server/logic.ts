@@ -315,6 +315,13 @@ function isAdmin(ev: EventRow, tokenValue: string | null | undefined) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/** The event, if `tokenValue` is its organizer's; otherwise a 403 saying only the organizer can `what`. */
+async function adminEvent(db: Db, id: string, tokenValue: string | null, what: string) {
+  const ev = await getEvent(db, id);
+  if (!isAdmin(ev, tokenValue)) throw new ApiError(403, `Only the organizer can ${what}.`);
+  return ev;
+}
+
 export async function eventPayload(db: Db, id: string, adminToken: string | null) {
   const ev = await getEvent(db, id);
   const grid = buildGrid(ev);
@@ -383,8 +390,7 @@ export const MAX_EMAIL_RECIPIENTS = 40; // per lock-in
 export const MAX_EMAIL_ROUNDS = 5; // lock-in emails per event (each new time is one round)
 
 export async function finalize(db: Db, id: string, body: Body, adminToken: string | null, baseUrl: string) {
-  const ev = await getEvent(db, id);
-  if (!isAdmin(ev, adminToken)) throw new ApiError(403, 'Only the organizer can lock in the time.');
+  const ev = await adminEvent(db, id, adminToken, 'lock in the time');
   let start: number | null = null;
   if (body.start != null) {
     start = parseTs(body.start);
@@ -408,16 +414,14 @@ export async function finalize(db: Db, id: string, body: Body, adminToken: strin
 }
 
 export async function setDeadline(db: Db, id: string, body: Body, adminToken: string | null) {
-  const ev = await getEvent(db, id);
-  if (!isAdmin(ev, adminToken)) throw new ApiError(403, 'Only the organizer can change the deadline.');
+  const ev = await adminEvent(db, id, adminToken, 'change the deadline');
   const respondBy = body.respond_by === 'now' ? nowTs() : parseDeadline(ev, body.respond_by);
   await db.query('UPDATE events SET respond_by = $1 WHERE id = $2', [respondBy, id]);
   return { ok: true, respond_by: respondBy };
 }
 
 export async function updateDetails(db: Db, id: string, body: Body, adminToken: string | null) {
-  const ev = await getEvent(db, id);
-  if (!isAdmin(ev, adminToken)) throw new ApiError(403, 'Only the organizer can edit the event.');
+  const ev = await adminEvent(db, id, adminToken, 'edit the event');
   const title = str(body, 'title', 120);
   const notes = str(body, 'notes', 1000, false);
   // Leaving out min_stay_min keeps it as it is.
@@ -427,8 +431,7 @@ export async function updateDetails(db: Db, id: string, body: Body, adminToken: 
 }
 
 export async function removeResponse(db: Db, id: string, body: Body, adminToken: string | null) {
-  const ev = await getEvent(db, id);
-  if (!isAdmin(ev, adminToken)) throw new ApiError(403, 'Only the organizer can remove replies.');
+  await adminEvent(db, id, adminToken, 'remove replies');
   const name = str(body, 'name', 60);
   const { rowCount } = await db.query('DELETE FROM responses WHERE event_id = $1 AND name_key = $2', [id, nameKey(name)]);
   if (!rowCount) throw new ApiError(404, 'Nobody by that name has replied.');

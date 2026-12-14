@@ -11,6 +11,7 @@
 import pg from 'pg';
 import { baseUrl, handleApi, personalizeIndex } from '../server/app';
 import { SCHEMA, type Db } from '../server/schema';
+import { rateLimiter, securityHeaders, TOO_MANY, tooManyPosts } from '../server/util';
 import { emailsInFlight, useCloudflareEmail, type CloudflareEmail } from '../server/email';
 
 interface Env {
@@ -60,35 +61,12 @@ function requestDb(env: Env): Db {
   };
 }
 
-// ---- abuse limits: per client IP, per Worker instance (Cloudflare runs many, so these are loose).
-const hits = new Map<string, number[]>();
-function limited(key: string, n: number, ms: number) {
-  if (!n) return false; // 0 turns a limit off
-  const now = Date.now();
-  const list = (hits.get(key) || []).filter((t) => now - t < ms);
-  const over = list.length >= n;
-  if (!over) list.push(now);
-  hits.set(key, list);
-  if (hits.size > 10_000) hits.clear();
-  return over;
-}
-
-const SECURITY_HEADERS: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-  'Strict-Transport-Security': 'max-age=31536000',
-};
-const HTML_HEADERS: Record<string, string> = {
-  'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "frame-ancestors 'none'",
-};
+// Abuse limits: per client IP, per Worker instance (Cloudflare runs many, so these are loose).
+const limited = rateLimiter();
 
 function withHeaders(r: Response) {
   const out = new Response(r.body, r);
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
-  if ((out.headers.get('content-type') || '').startsWith('text/html')) {
-    for (const [k, v] of Object.entries(HTML_HEADERS)) out.headers.set(k, v);
-  }
+  for (const [k, v] of Object.entries(securityHeaders(out.headers.get('content-type'), true))) out.headers.set(k, v);
   return out;
 }
 
@@ -101,14 +79,7 @@ async function route(req: Request, env: Env, db: Db): Promise<Response> {
 
   if (req.method === 'POST') {
     // Cloudflare sets CF-Connecting-IP to the visitor's real address; it can't be faked from outside.
-    const ip = req.headers.get('cf-connecting-ip') || '?';
-    const tooMany = limited(`post:${ip}`, Number(env.RATE_LIMIT_POSTS_PER_MIN ?? 60), 60_000) ||
-      (pathname === '/api/events' && limited(`create:${ip}`, Number(env.RATE_LIMIT_EVENTS_PER_HOUR ?? 20), 3_600_000));
-    if (tooMany) {
-      return new Response(JSON.stringify({ error: 'Too many requests. Please wait a minute and try again.' }), {
-        status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '60', 'Access-Control-Allow-Origin': '*' },
-      });
-    }
+    if (tooManyPosts(limited, req.headers.get('cf-connecting-ip') || '?', pathname, env as Record<string, any>)) return TOO_MANY();
   }
 
   const api = await handleApi(db, req);

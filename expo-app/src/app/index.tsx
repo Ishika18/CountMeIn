@@ -1,7 +1,7 @@
 // Create an event (+ the events you made or answered on this device).
-import type { HostInstance, ScrollViewInstance, TextInputInstance } from 'react-native';
+import type { ScrollViewInstance, TextInputInstance } from 'react-native';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { router } from 'expo-router';
 import { CalendarSheet } from '@/components/Calendar';
 import { Brand, Screen } from '@/components/Screen';

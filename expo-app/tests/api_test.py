@@ -1,7 +1,7 @@
 """End-to-end API tests for Count Me In.
 
 python3 tests/api_test.py                         # starts its own server with a throwaway database
-python3 tests/api_test.py http://127.0.0.1:8787   # or test a server that's already running
+python3 tests/api_test.py http://127.0.0.1:8787   # or test a server that's already running (the Python one too)
 """
 import atexit, json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request, urllib.error
 from datetime import datetime, timezone, timedelta, date
@@ -273,7 +273,7 @@ check("late-night 10pm-midnight window works", ev["suggestions"] and ev["suggest
 
 # ---------------------------------------------------------------- 8. misc HTTP
 print("\n== HTTP / routing ==")
-s, b, _ = req("GET", "/"); check("home page 200", s == 200 and "id=\"root\"" in b)
+s, b, _ = req("GET", "/"); check("home page 200", s == 200 and ("<form" in b or 'id="root"' in b))
 s, b, _ = req("GET", f"/e/{eid}"); check("event page 200", s == 200)
 s, b, _ = req("GET", "/static/../server.py"); check("path traversal blocked", s == 404)
 s, b, _ = req("GET", "/api/events/zzzzzz"); check("unknown event 404 with message", s == 404 and "error" in b)

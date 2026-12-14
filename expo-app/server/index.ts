@@ -8,6 +8,7 @@ import path from 'node:path';
 import { openDb } from './db';
 import { baseUrl, handleApi, personalizeIndex } from './app';
 import { flushEmails } from './email';
+import { rateLimiter, securityHeaders, TOO_MANY, tooManyPosts } from './util';
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -21,26 +22,8 @@ const TYPES: Record<string, string> = {
   '.map': 'application/json', '.txt': 'text/plain; charset=utf-8',
 };
 
-// ---- abuse limits: per client IP, in memory (fine for one instance; use a shared store if you run many)
-const LIMITS = {
-  post: { n: Number(process.env.RATE_LIMIT_POSTS_PER_MIN ?? 60), ms: 60_000 },
-  create: { n: Number(process.env.RATE_LIMIT_EVENTS_PER_HOUR ?? 20), ms: 3_600_000 },
-};
-const hits = new Map<string, number[]>();
-function limited(key: string, { n, ms }: { n: number; ms: number }) {
-  if (!n) return false; // 0 turns a limit off
-  const now = Date.now();
-  const list = (hits.get(key) || []).filter((t) => now - t < ms);
-  const over = list.length >= n;
-  if (!over) list.push(now);
-  hits.set(key, list);
-  return over;
-}
-const sweep: any = setInterval(() => {
-  const now = Date.now();
-  for (const [k, list] of hits) if (!list.some((t) => now - t < LIMITS.create.ms)) hits.delete(k);
-}, 600_000);
-sweep.unref?.();
+// Abuse limits: per client IP, in memory (fine for one instance; use a shared store if you run many).
+const limited = rateLimiter();
 
 /** The client's address. Behind a proxy (Render, Fly, Railway…) the proxy appends the real
  *  address as the LAST entry of X-Forwarded-For; earlier entries are whatever the client sent. */
@@ -48,17 +31,6 @@ function clientIp(req: IncomingMessage) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
   return (process.env.TRUST_PROXY !== 'false' && fwd.length ? fwd[fwd.length - 1] : req.socket.remoteAddress) || '?';
 }
-
-const SECURITY_HEADERS: Record<string, string> = {
-  'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-};
-const HTML_HEADERS: Record<string, string> = {
-  // The organizer page has buttons (lock in, remove a reply) that must not be clickable inside
-  // someone else's frame.
-  'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "frame-ancestors 'none'",
-};
 
 function toRequest(req: IncomingMessage): Request {
   const host = req.headers.host || `localhost:${PORT}`;
@@ -79,12 +51,9 @@ function toRequest(req: IncomingMessage): Request {
 }
 
 async function send(res: ServerResponse, r: Response) {
-  const headers: Record<string, string> = { ...SECURITY_HEADERS };
+  const headers: Record<string, string> = {};
   r.headers.forEach((v, k) => (headers[k] = v));
-  if ((headers['content-type'] || '').startsWith('text/html')) Object.assign(headers, HTML_HEADERS);
-  if (/^https:/.test(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '')) {
-    headers['Strict-Transport-Security'] = 'max-age=31536000';
-  }
+  Object.assign(headers, securityHeaders(headers['content-type'], /^https:/.test(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '')));
   const body = Buffer.from(await r.arrayBuffer());
   headers['content-length'] = String(body.length);
   res.writeHead(r.status, headers);
@@ -118,14 +87,7 @@ async function main() {
       // Requests from this machine itself (tests, local use) aren't limited; proxied ones are.
       const loopback = !req.headers['x-forwarded-for'] && /^(::1|127\.|::ffff:127\.)/.test(req.socket.remoteAddress || '');
       if (req.method === 'POST' && !loopback) {
-        const ip = clientIp(req);
-        const tooMany = limited(`post:${ip}`, LIMITS.post) ||
-          (pathname === '/api/events' && limited(`create:${ip}`, LIMITS.create));
-        if (tooMany) {
-          return await send(res, new Response(JSON.stringify({ error: 'Too many requests. Please wait a minute and try again.' }), {
-            status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '60', 'Access-Control-Allow-Origin': '*' },
-          }));
-        }
+        if (tooManyPosts(limited, clientIp(req), pathname, process.env)) return await send(res, TOO_MANY());
       }
       const api = await handleApi(db, request);
       if (api) return await send(res, api);
