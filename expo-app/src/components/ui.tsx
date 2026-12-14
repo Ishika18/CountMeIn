@@ -3,13 +3,17 @@ import type { HostInstance, ScrollViewInstance, TextInputInstance } from 'react-
 import React, { forwardRef, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo, ActivityIndicator, Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
-  type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
+  useWindowDimensions, type PressableProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { avatarColor, font, mix, useTheme } from '@/theme';
 import { initials } from '@/lib/format';
 
 const web = Platform.OS === 'web';
+
+/** Phones: the page uses the full width (sections instead of floating cards) and controls fill their rows. */
+export const NARROW = 560;
+export const useNarrow = () => useWindowDimensions().width < NARROW;
 
 /** Toggle buttons: the pressed state for screen readers on phones (selected) and on the web (aria-pressed). */
 export const pressedProps = (on: boolean): any => (web ? { 'aria-pressed': on } : { accessibilityState: { selected: on } });
@@ -38,14 +42,16 @@ export const Kicker = ({ color, ...p }: TextProps & { color?: string }) => {
 
 // ------------------------------------------------------------------ layout
 
-export function Card({ style, children, ...rest }: { style?: StyleProp<ViewStyle>; children?: React.ReactNode } & React.ComponentProps<typeof View>) {
+export function Card({ style, children, bleed = true, ...rest }: { style?: StyleProp<ViewStyle>; children?: React.ReactNode; bleed?: boolean } & React.ComponentProps<typeof View>) {
   const t = useTheme();
+  // On phones a card runs edge to edge (cancelling the page's side padding): more room for the content, and no box inside a box.
+  const flush = useNarrow() && bleed;
   return (
     <View
       {...rest}
       style={[{
         backgroundColor: t.card, borderColor: t.line, borderWidth: 1, borderRadius: 16, padding: 20, marginBottom: 16,
-      }, style]}
+      }, flush && { marginHorizontal: -16, borderRadius: 0, borderLeftWidth: 0, borderRightWidth: 0, paddingHorizontal: 16, paddingVertical: 18, marginBottom: 12 }, style]}
     >
       {children}
     </View>
@@ -131,8 +137,11 @@ export const Button = forwardRef<HostInstance, BtnProps>(function Button(
   );
 });
 
-export function Chip({ label, pressed, onPress, testID }: { label: string; pressed?: boolean; onPress: () => void; testID?: string }) {
+/** grow: on phones the chip stretches to fill its row; with a number, that many chips per row. */
+export function Chip({ label, pressed, onPress, testID, grow }: { label: string; pressed?: boolean; onPress: () => void; testID?: string; grow?: boolean | number }) {
   const t = useTheme();
+  const narrow = useNarrow();
+  const fill = narrow && grow ? { flexGrow: 1, flexBasis: typeof grow === 'number' ? `${Math.floor(100 / grow) - 4}%` as const : undefined } : null;
   return (
     <Pressable
       testID={testID}
@@ -140,11 +149,11 @@ export function Chip({ label, pressed, onPress, testID }: { label: string; press
       accessibilityRole="button"
       {...pressedProps(!!pressed)}
       style={({ hovered }: any) => [{
-        paddingVertical: 6, paddingHorizontal: 13, borderRadius: 999, borderWidth: 1, minHeight: web ? 34 : 40, justifyContent: 'center',
+        paddingVertical: 6, paddingHorizontal: narrow && grow ? 10 : 13, borderRadius: 999, borderWidth: 1, minHeight: web ? 34 : 40, justifyContent: 'center', alignItems: 'center',
         borderColor: pressed || hovered ? t.accent : t.lineStrong, backgroundColor: pressed ? t.accent : t.card,
-      }, web && ({ cursor: 'pointer', userSelect: 'none' } as any)]}
+      }, fill, web && ({ cursor: 'pointer', userSelect: 'none' } as any)]}
     >
-      <T w="medium" size={14} color={pressed ? t.accentText : t.text} style={{ lineHeight: 18 }}>{label}</T>
+      <T w="medium" size={14} color={pressed ? t.accentText : t.text} numberOfLines={1} style={{ lineHeight: 18 }}>{label}</T>
     </Pressable>
   );
 }
@@ -199,11 +208,12 @@ export const Field = forwardRef<TextInputInstance, FieldProps>(function Field({ 
 });
 
 /** A dropdown that works the same everywhere: tap → a sheet with the options. */
-export function Select<V extends string | number>({ value, options, onChange, label, placeholder, active, testID, compact }: {
+export function Select<V extends string | number>({ value, options, onChange, label, placeholder, active, testID, compact, grow }: {
   value: V | null; options: { value: V; label: string }[]; onChange: (v: V) => void; label: string;
-  placeholder?: string; active?: boolean; testID?: string; compact?: boolean;
+  placeholder?: string; active?: boolean; testID?: string; compact?: boolean; grow?: boolean;
 }) {
   const t = useTheme();
+  const narrow = useNarrow();
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value);
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -218,8 +228,8 @@ export function Select<V extends string | number>({ value, options, onChange, la
         style={[{
           flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
           borderWidth: 1, borderColor: active ? t.accent : t.lineStrong, borderRadius: compact ? 999 : 10,
-          paddingHorizontal: compact ? 13 : 12, paddingVertical: compact ? 6 : 10, minHeight: compact ? (web ? 34 : 40) : 44, backgroundColor: t.card,
-        }, web && ({ cursor: 'pointer' } as any)]}
+          paddingHorizontal: compact ? (narrow && grow ? 10 : 13) : 12, paddingVertical: compact ? 6 : 10, minHeight: compact ? (web ? 34 : 40) : 44, backgroundColor: t.card,
+        }, compact && narrow && grow && { flexGrow: 1, justifyContent: 'center' }, web && ({ cursor: 'pointer' } as any)]}
       >
         <T w={compact ? 'medium' : 'regular'} size={compact ? 14 : 15} color={active ? t.accent : current || compact ? t.text : t.placeholder} numberOfLines={1}>
           {current?.label ?? placeholder ?? 'Choose…'}

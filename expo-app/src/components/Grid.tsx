@@ -19,7 +19,7 @@ import { T } from './ui';
 const web = Platform.OS === 'web';
 const CELL_H = web ? 20 : 24;
 const GAP = 3;
-const LABEL_W = 46;
+const LABEL_W = 42;
 const HEAD_H = 52;
 const HScroll: any = web ? ScrollView : GHScrollView;
 
@@ -83,7 +83,7 @@ function TimeGridInner(p: GridProps) {
   const contentW = useRef(0);
   const hscroll = useRef<any>(null);
   const scrollX = useRef(0);
-  const colW = width ? Math.max(44, Math.min(84, Math.floor((width - LABEL_W - GAP * nCols) / nCols))) : 44;
+  const colW = width ? Math.max(40, Math.min(84, Math.floor((width - LABEL_W - GAP * nCols) / nCols))) : 44;
   const step = colW + GAP;
   const now = nowSec();
   const isPast = (s: number | null) => s == null || s + slotMin * 60 <= now;

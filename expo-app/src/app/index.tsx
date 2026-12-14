@@ -177,25 +177,25 @@ export default function CreateScreen() {
         <View style={{ borderTopWidth: 1, borderTopColor: t.line, paddingVertical: 20 }}>
           <Label>How long?</Label>
           <Row wrap gap={6} style={{ marginBottom: 18 }}>
-            {DURATIONS.map((m) => <Chip key={m} label={DUR_CHIP[m]} pressed={duration === m} onPress={() => setDuration(m)} testID={`dur-${m}`} />)}
-            <Select compact label="How long?" placeholder="Other…" value={DURATIONS.includes(duration) ? null : duration}
+            {DURATIONS.map((m) => <Chip grow key={m} label={DUR_CHIP[m]} pressed={duration === m} onPress={() => setDuration(m)} testID={`dur-${m}`} />)}
+            <Select compact grow label="How long?" placeholder="Other…" value={DURATIONS.includes(duration) ? null : duration}
               active={!DURATIONS.includes(duration)} options={durOptions} onChange={setDuration} testID="dur-other" />
           </Row>
 
           <Label>Which days?</Label>
           <Row wrap gap={6} style={{ marginBottom: 18 }}>
-            {RANGES.map(([k, label]) => <Chip key={k} label={label} pressed={range === k} onPress={() => pickRange(k)} testID={`range-${k}`} />)}
-            <Chip label={range ? 'Pick dates' : `${fmtDateIso(startDate)} – ${fmtDateIso(endDate)}`} pressed={!range}
+            {RANGES.map(([k, label]) => <Chip grow={2} key={k} label={label} pressed={range === k} onPress={() => pickRange(k)} testID={`range-${k}`} />)}
+            <Chip grow={2} label={range ? 'Pick dates' : `${fmtDateIso(startDate)} – ${fmtDateIso(endDate)}`} pressed={!range}
               onPress={() => setCalOpen('range')} testID="pick-dates" />
           </Row>
 
           <Label>What time of day?</Label>
           <Row wrap gap={6}>
             {HOURS.map(([a, b, label]) => (
-              <Chip key={label} label={label} pressed={!hoursOpen && dayStart === a && dayEnd === b}
+              <Chip grow={2} key={label} label={label} pressed={!hoursOpen && dayStart === a && dayEnd === b}
                 onPress={() => { setDayStart(a); setDayEnd(b); setHoursOpen(false); }} testID={`hours-${a}-${b}`} />
             ))}
-            <Chip label="Set hours" pressed={hoursOpen || !hourPreset} onPress={() => setHoursOpen(true)} testID="hours-custom" />
+            <Chip grow={2} label="Set hours" pressed={hoursOpen || !hourPreset} onPress={() => setHoursOpen(true)} testID="hours-custom" />
           </Row>
           {hoursOpen || !hourPreset ? (
             <Row gap={12} style={{ marginTop: 10 }}>

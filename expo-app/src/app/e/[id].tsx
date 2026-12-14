@@ -443,11 +443,13 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
         </T>
       ) : null}
       {top && !ev.final && ev.responses.length >= 2 ? (
-        <View testID="best-peek" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 16, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, backgroundColor: t.accentSoft }}>
-          <T size={14} style={{ flexShrink: 1 }}>Best so far: <T w="bold" size={14}>{fmtRange(top.start, top.end, tz)}</T> · {top.count === top.total ? 'everyone can make it' : `${top.count} of ${top.total} can make it`}</T>
-          <Row style={{ marginLeft: 'auto' }}>
+        <View testID="best-peek" style={{ marginTop: 16, paddingVertical: 12, paddingHorizontal: 14, borderRadius: 12, backgroundColor: t.accentSoft }}>
+          <T w="semibold" size={12} color={t.accent} style={{ textTransform: 'uppercase', letterSpacing: 0.6 }}>Best so far</T>
+          <T w="bold" size={17} style={{ marginTop: 2 }}>{fmtRange(top.start, top.end, tz)}</T>
+          <T size={13} muted>{top.count === top.total ? 'Everyone can make it' : `${top.count} of ${top.total} can make it`}</T>
+          <Row style={{ marginTop: 8, marginLeft: -6 }}>
+            {ev.is_admin ? <Button small variant="primary" title="Lock in" onPress={() => lockIn(top.start)} testID="peek-lock" style={{ marginLeft: 6 }} /> : null}
             <Button small variant="link" color={t.accent} title="All options ↓" onPress={() => scrollTo('best')} />
-            {ev.is_admin ? <Button small variant="primary" title="Lock in" onPress={() => lockIn(top.start)} testID="peek-lock" /> : null}
           </Row>
         </View>
       ) : null}
@@ -477,7 +479,9 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
     const links = calendarLinks(ev, f.start, f.end);
     const yt = yourTime(f.start, f.end, tz);
     const a = ev.email_alerts;
-    const calGrow = width < 560 ? { flexGrow: 1 } : undefined; // phones: fill the row instead of a ragged wrap
+    // Phones: Google on its own row, the rest side by side, instead of a ragged wrap.
+    const calGrow = width < 560 ? { flexGrow: 1, flexBasis: '40%' as const } : undefined;
+    const calMain = width < 560 ? { flexGrow: 1, flexBasis: '100%' as const } : undefined;
     return (
       <Card testID="final" style={{ borderColor: mix(t.card, t.good, 0.55) }}>
         <Row style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -496,10 +500,10 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
           </T>
         ) : null}
         <Row wrap style={{ marginTop: 14 }}>
-          <Button variant="good" title="Add to Google Calendar" href={links.google} onPress={() => openUrl(links.google)} style={calGrow} />
+          <Button variant="good" title="Add to Google Calendar" href={links.google} onPress={() => openUrl(links.google)} style={calMain} />
           <Button title="Outlook" href={links.outlook} onPress={() => openUrl(links.outlook)} style={calGrow} />
           {Platform.OS !== 'android' ? <Button title={isWeb ? 'Apple / .ics' : 'Apple Calendar'} href={icsUrl(ev.id)} download onPress={() => openUrl(icsUrl(ev.id))} style={calGrow} /> : null}
-          {ev.is_admin ? <Button title="Tell the group" onPress={tellGroup} testID="tell-group" /> : null}
+          {ev.is_admin ? <Button title="Tell the group" onPress={tellGroup} testID="tell-group" style={calGrow} /> : null}
           {ev.is_admin ? <Button variant="link" title="Change time" onPress={() => lockIn(null)} testID="unlock" /> : null}
         </Row>
         {a ? (
@@ -604,24 +608,24 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
                 </View>
               ) : null}
               {pollOn ? (
-                <View style={{ gap: 8, marginTop: 8 }} testID="poll">
+                <View style={{ gap: 8, marginTop: 14 }} testID="poll">
                   <T size={14} muted>{savedOnce ? 'Your answers to the top times:' : 'Or just answer the top times so far:'}</T>
+                  <View style={{ borderTopWidth: 1, borderTopColor: t.line }}>
                   {pollOpts.map((o) => {
                     const ans = answerOf(o.start);
                     const yt = yourTime(o.start, o.end, tz);
                     return (
                       <View key={o.start} accessibilityLabel={fmtRange(o.start, o.end, tz)} testID={`poll-${o.start}`}
                         style={{
-                          borderWidth: 1, borderRadius: 12, paddingVertical: 10, paddingLeft: 14, paddingRight: 10, gap: 10,
+                          borderBottomWidth: 1, borderBottomColor: t.line, paddingVertical: 12, gap: 12,
                           flexDirection: 'row', alignItems: 'center',
-                          borderColor: ans === 'yes' ? mix(t.card, t.good, 0.55) : t.line,
                         }}>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <T w="semibold" color={ans === 'no' ? t.muted : t.text}>{fmtRange(o.start, o.end, tz)}</T>
+                        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                          <T w="bold" size={15} color={ans === 'no' ? t.muted : t.text}>{fmtRange(o.start, o.end, tz)}</T>
                           {yt ? <T w="semibold" size={12.5} color={t.accent}>{yt}</T> : null}
-                          <Row wrap gap={0} style={{ marginTop: 4 }}>
+                          <Row gap={0} style={{ marginTop: 2 }}>
                             <AvatarStack names={o.free} max={4} size={20} />
-                            <T muted size={12.5}>{o.count === o.total ? 'Everyone so far' : `${o.count} of ${o.total} can make it`}{ans === 'part' ? ' · you marked part of it' : ''}</T>
+                            <T muted size={12.5} style={{ flexShrink: 1 }}>{o.count === o.total ? 'Everyone so far' : `${o.count} of ${o.total} can make it`}{ans === 'part' ? ' · you marked part of it' : ''}</T>
                           </Row>
                         </View>
                         <Row gap={6}>
@@ -631,6 +635,7 @@ function EventView({ ev, refresh, adminToken }: { ev: EventData; refresh: Return
                       </View>
                     );
                   })}
+                  </View>
                   <Row wrap style={{ justifyContent: 'space-between' }}>
                     <Hint size={12.5}>{otherSlots() ? `+ ${hoursLabel(otherSlots())} at other times` : ''}</Hint>
                     {!f ? <Button small variant="link" color={t.accent} title={collapsed ? 'Show the grid' : 'Hide the grid'} onPress={() => setShowAll(collapsed)} testID="poll-toggle" /> : null}
@@ -827,7 +832,7 @@ function YesNo({ label, context, on, kind, onPress }: { label: string; context: 
   const fg = on ? (kind === 'yes' ? t.goodText : t.danger) : t.text;
   return (
     <Pressable onPress={onPress} accessibilityRole="button" {...pressed(on)} accessibilityLabel={`${label}, ${context}`}
-      style={[{ minWidth: 52, minHeight: 40, borderRadius: 10, borderWidth: 1, borderColor: border, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, isWeb && ({ cursor: 'pointer' } as any)]}>
+      style={[{ minWidth: 50, minHeight: 42, borderRadius: 10, borderWidth: 1, borderColor: border, backgroundColor: bg, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 }, isWeb && ({ cursor: 'pointer' } as any)]}>
       <T w="semibold" size={14} color={fg}>{label}</T>
     </Pressable>
   );
